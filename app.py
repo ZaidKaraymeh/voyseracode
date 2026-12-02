@@ -278,6 +278,8 @@ if AUTH_ENABLED:
         "/login",
         # VoyseraCode sign-in: the single-use state minted by /signin is the credential.
         "/api/voyseracode/callback",
+        # Desktop shell auto sign-in: VOYSERACODE_LAUNCH_TOKEN is the credential (404 without it).
+        "/api/voyseracode/launch",
     }
     AUTH_EXEMPT_PREFIXES = ["/static"]
     # Dynamic paths whose own handler proves identity via a path-embedded

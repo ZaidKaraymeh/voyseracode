@@ -11,10 +11,12 @@ cookies): the single-use ``state`` minted by ``/signin`` is its credential, and
 the PKCE verifier never leaves this process.
 """
 
+import hmac
 import html
 import ipaddress
 import json
 import logging
+import os
 import platform
 import secrets
 import threading
@@ -23,7 +25,7 @@ import uuid
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from core.database import ModelEndpoint, SessionLocal
 from core.middleware import require_admin
@@ -179,11 +181,17 @@ def setup_voyseracode_routes() -> APIRouter:
     router = APIRouter(prefix="/api/voyseracode", tags=["voyseracode"])
 
     @router.post("/signin")
-    async def signin(request: Request):
+    async def signin(request: Request, via: str = ""):
+        """`via=app`: the desktop shell catches voyseracode:// links and hands the code to
+        /callback itself; otherwise the browser comes back to this server directly."""
         require_admin(request)
         verifier = voyseracode.new_verifier()
         state = secrets.token_urlsafe(24)
-        redirect = f"{_loopback_base(request)}/api/voyseracode/callback"
+        redirect = (
+            voyseracode.APP_REDIRECT
+            if via == "app"
+            else f"{_loopback_base(request)}/api/voyseracode/callback"
+        )
         _remember(state, {"verifier": verifier, "redirect": redirect, "owner": get_current_user(request) or None})
         url = voyseracode.authorize_url(
             challenge=voyseracode.challenge_of(verifier),
@@ -193,6 +201,31 @@ def setup_voyseracode_routes() -> APIRouter:
             os_name=f"{platform.system()} {platform.release()}"[:40],
         )
         return {"url": url}
+
+    @router.get("/launch")
+    async def launch(request: Request, token: str = ""):
+        """The desktop shell opens this once per start with the token it passed in
+        VOYSERACODE_LAUNCH_TOKEN: the person at the computer is signed in without
+        a password. Without that variable (any non-desktop install) it doesn't exist."""
+        expected = os.environ.get("VOYSERACODE_LAUNCH_TOKEN", "")
+        if not expected or not hmac.compare_digest(token.encode(), expected.encode()):
+            raise HTTPException(404, "Not found")
+        auth = request.app.state.auth_manager
+        if not auth.is_configured:
+            # First start: an admin with a random password (they can set their own in Settings).
+            auth.setup("admin", secrets.token_urlsafe(24))
+        admin = next((u["username"] for u in auth.list_users() if u.get("is_admin")), None)
+        session = auth.create_session_trusted(admin) if admin else None
+        if not session:
+            raise HTTPException(500, "No admin account")
+        from core.auth import TOKEN_TTL
+        from routes.auth_routes import SESSION_COOKIE
+
+        response = RedirectResponse("/", status_code=303)
+        response.set_cookie(
+            key=SESSION_COOKIE, value=session, httponly=True, samesite="lax", path="/", max_age=TOKEN_TTL
+        )
+        return response
 
     @router.get("/callback")
     async def callback(code: str = "", state: str = ""):

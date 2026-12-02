@@ -1,0 +1,73 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "VoyseraCode",
+  "version": "0.1.0",
+  "identifier": "si.voysera.code",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "VoyseraCode",
+        "url": "index.html",
+        "width": 1320,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 600,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "dmg", "app"],
+    "publisher": "Voysera W.L.L.",
+    "copyright": "VoyseraCode by Voysera W.L.L., based on Odysseus (AGPL-3.0-or-later)",
+    "category": "Productivity",
+    "shortDescription": "Arabic-first AI on your computer",
+    "longDescription": "VoyseraCode: chat, agents, MCP tools, research and documents with DeepSeek and Qwen built in. Your chats and files stay on your computer.",
+    "license": "AGPL-3.0-or-later",
+    "licenseFile": "../../LICENSE",
+    "homepage": "https://code.voysera.si",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../../dist/VoyseraCode/": "backend/"
+    },
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Arabic"],
+        "displayLanguageSelector": true
+      },
+      "webviewInstallMode": { "type": "downloadBootstrapper" }
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "hardenedRuntime": true,
+      "entitlements": "entitlements.plist"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["voyseracode"] }
+    },
+    "updater": {
+      "endpoints": ["https://dl.code.voysera.si/updater/latest.json"],
+      "pubkey": "REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY",
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

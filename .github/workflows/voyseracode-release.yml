@@ -1,0 +1,219 @@
+# VoyseraCode desktop release: tag `vc-v0.2.0` on the voyseracode branch.
+#
+# Builds the backend (PyInstaller) and the Tauri shell on Windows and macOS, signs them
+# (Authenticode; Developer ID + notarization), signs updater artifacts, uploads everything to
+# s3://voysera-code-downloads (served as https://dl.code.voysera.si) and writes:
+#   latest.json          what code.voysera.si and the account site's Download page show
+#   updater/latest.json  the Tauri updater feed (tauri.conf.json plugins.updater.endpoints)
+#
+# Secrets (repo settings → Secrets → Actions); a missing one skips that step, never fails it:
+#   WINDOWS_CERTIFICATE (base64 .pfx), WINDOWS_CERTIFICATE_PASSWORD
+#   APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#   APPLE_ID, APPLE_PASSWORD (app-specific), APPLE_TEAM_ID
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD   (npx @tauri-apps/cli signer generate)
+#   AWS_RELEASE_ROLE_ARN (OIDC role that may write the bucket), CLOUDFRONT_DOWNLOADS_ID
+name: voyseracode / release
+
+on:
+  push:
+    tags: ["vc-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (e.g. 0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+
+env:
+  BUCKET: voysera-code-downloads
+  DOWNLOADS: https://dl.code.voysera.si
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x86_64
+          - os: macos-14
+            target: darwin-aarch64
+          - os: macos-13
+            target: darwin-x86_64
+    runs-on: ${{ matrix.os }}
+    env:
+      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Version
+        shell: bash
+        run: |
+          v="${{ github.event.inputs.version }}"
+          [ -n "$v" ] || v="${GITHUB_REF_NAME#vc-v}"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          python - "$v" <<'EOF'
+          import json, re, sys
+          v = sys.argv[1]
+          p = "desktop/src-tauri/tauri.conf.json"
+          conf = json.load(open(p, encoding="utf-8"))
+          conf["version"] = v
+          json.dump(conf, open(p, "w", encoding="utf-8"), indent=2)
+          c = "desktop/src-tauri/Cargo.toml"
+          text = open(c, encoding="utf-8").read()
+          open(c, "w", encoding="utf-8").write(re.sub(r'(?m)^version = ".*"$', f'version = "{v}"', text, count=1))
+          EOF
+
+      - name: Backend (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./desktop/build-backend.ps1
+      - name: Backend (macOS)
+        if: runner.os == 'macOS'
+        run: PYTHON=python ./desktop/build-backend.sh
+
+      - name: Windows signing certificate
+        if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $pw = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
+          $conf = Get-Content desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $conf.bundle.windows | Add-Member -NotePropertyName certificateThumbprint -NotePropertyValue $cert.Thumbprint -Force
+          $conf.bundle.windows | Add-Member -NotePropertyName digestAlgorithm -NotePropertyValue "sha256" -Force
+          $conf.bundle.windows | Add-Member -NotePropertyName timestampUrl -NotePropertyValue "http://timestamp.digicert.com" -Force
+          $conf | ConvertTo-Json -Depth 20 | Set-Content desktop/src-tauri/tauri.conf.json -Encoding utf8
+
+      - name: Updater public key
+        if: vars.TAURI_UPDATER_PUBKEY != ''
+        shell: bash
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          python - <<'EOF'
+          import json, os
+          p = "desktop/src-tauri/tauri.conf.json"
+          conf = json.load(open(p, encoding="utf-8-sig"))
+          conf["plugins"]["updater"]["pubkey"] = os.environ["TAURI_UPDATER_PUBKEY"]
+          conf["plugins"]["updater"]["endpoints"] = ["https://dl.code.voysera.si/updater/latest.json"]
+          json.dump(conf, open(p, "w", encoding="utf-8"), indent=2)
+          EOF
+
+      - name: Build the app
+        working-directory: desktop
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || export TAURI_BUNDLER_NO_UPDATER_ARTIFACTS=1
+          if [ "$RUNNER_OS" = "Windows" ]; then targets="nsis"; else targets="app,dmg"; fi
+          npx --yes @tauri-apps/cli@2 build --bundles "$targets"
+
+      - name: Collect
+        shell: bash
+        run: |
+          out="release/${{ matrix.target }}"
+          mkdir -p "$out"
+          b=desktop/src-tauri/target/release/bundle
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp "$b"/nsis/*-setup.exe "$out/VoyseraCode-$VERSION-windows-x64-setup.exe"
+            cp "$b"/nsis/*-setup.exe.sig "$out/VoyseraCode-$VERSION-windows-x64-setup.exe.sig" 2>/dev/null || true
+          else
+            arch=$([ "${{ matrix.target }}" = "darwin-aarch64" ] && echo arm64 || echo x64)
+            cp "$b"/dmg/*.dmg "$out/VoyseraCode-$VERSION-macos-$arch.dmg"
+            cp "$b"/macos/*.app.tar.gz "$out/VoyseraCode-$VERSION-macos-$arch.app.tar.gz" 2>/dev/null || true
+            cp "$b"/macos/*.app.tar.gz.sig "$out/VoyseraCode-$VERSION-macos-$arch.app.tar.gz.sig" 2>/dev/null || true
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: release/${{ matrix.target }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      HAS_AWS: ${{ secrets.AWS_RELEASE_ROLE_ARN != '' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+      - name: Version
+        run: |
+          v="${{ github.event.inputs.version }}"
+          [ -n "$v" ] || v="${GITHUB_REF_NAME#vc-v}"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Manifests
+        run: |
+          python - <<'EOF'
+          import glob, hashlib, json, os, datetime
+          v, base = os.environ["VERSION"], os.environ["DOWNLOADS"]
+          url = lambda name: f"{base}/releases/{v}/{name}"
+          def info(path):
+              data = open(path, "rb").read()
+              return {"url": url(os.path.basename(path)), "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+          site = {"version": v, "notes_url": f"https://github.com/ZaidKaraymeh/voyseracode/releases/tag/vc-v{v}",
+                  "source_url": f"https://github.com/ZaidKaraymeh/voyseracode/tree/vc-v{v}"}
+          for path in glob.glob("release/*/*"):
+              name = os.path.basename(path)
+              if name.endswith("windows-x64-setup.exe"): site["windows"] = info(path)
+              elif name.endswith("macos-arm64.dmg"): site["macos"] = info(path)
+              elif name.endswith("macos-x64.dmg"): site["macos_intel"] = info(path)
+          platforms = {}
+          for sig in glob.glob("release/*/*.sig"):
+              artifact = sig[:-4]
+              target = os.path.basename(os.path.dirname(sig))
+              platforms[target] = {"signature": open(sig, encoding="utf-8").read().strip(), "url": url(os.path.basename(artifact))}
+          updater = {"version": v, "notes": site["notes_url"],
+                     "pub_date": datetime.datetime.now(datetime.timezone.utc).isoformat(), "platforms": platforms}
+          os.makedirs("publish/updater", exist_ok=True)
+          json.dump(site, open("publish/latest.json", "w"), indent=2)
+          json.dump(updater, open("publish/updater/latest.json", "w"), indent=2)
+          print(json.dumps(site, indent=2))
+          EOF
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: env.HAS_AWS == 'true'
+        with:
+          role-to-assume: ${{ secrets.AWS_RELEASE_ROLE_ARN }}
+          aws-region: eu-west-1
+      - name: Upload to dl.code.voysera.si
+        if: env.HAS_AWS == 'true'
+        env:
+          CLOUDFRONT_DOWNLOADS_ID: ${{ secrets.CLOUDFRONT_DOWNLOADS_ID }}
+        run: |
+          for f in release/*/*; do
+            aws s3 cp "$f" "s3://$BUCKET/releases/$VERSION/$(basename "$f")" --cache-control "public, max-age=31536000, immutable"
+          done
+          aws s3 cp publish/latest.json "s3://$BUCKET/latest.json" --cache-control "no-cache" --content-type application/json
+          aws s3 cp publish/updater/latest.json "s3://$BUCKET/updater/latest.json" --cache-control "no-cache" --content-type application/json
+          [ -z "$CLOUDFRONT_DOWNLOADS_ID" ] || aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DOWNLOADS_ID" --paths /latest.json "/updater/*"
+      - name: GitHub release (with the AGPL source it was built from)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "vc-v$VERSION" release/*/* publish/latest.json \
+            --repo "${{ github.repository }}" --target voyseracode --title "VoyseraCode $VERSION" \
+            --notes "VoyseraCode $VERSION. Download: https://code.voysera.si/en/download. Source for this build: https://github.com/${{ github.repository }}/tree/vc-v$VERSION (AGPL-3.0-or-later, based on Odysseus)." \
+            || gh release upload "vc-v$VERSION" release/*/* publish/latest.json --repo "${{ github.repository }}" --clobber

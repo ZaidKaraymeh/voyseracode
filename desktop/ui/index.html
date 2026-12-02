@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>VoyseraCode</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: grid; place-items: center; background: #0b0c10; color: #fff;
+        font: 500 15px/1.5 system-ui, "Segoe UI", "IBM Plex Sans Arabic", sans-serif;
+      }
+      main { text-align: center; }
+      .mark { width: 64px; height: 64px; border-radius: 18px; background: #fff; display: grid; place-items: center; margin: 0 auto 18px; }
+      .bar { width: 160px; height: 3px; border-radius: 3px; background: #22252d; overflow: hidden; margin: 18px auto 0; }
+      .bar i { display: block; width: 40%; height: 100%; background: #5fd6ee; animation: go 1.2s ease-in-out infinite; }
+      @keyframes go { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+      .failed { display: none; color: #fca5a5; }
+      body[data-state="failed"] .failed { display: block; }
+      body[data-state="failed"] .loading { display: none; }
+      p[dir="rtl"] { color: #9ca3af; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark">
+        <svg width="34" height="34" viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M5 8l9 15 9-15" fill="none" stroke="#0b0c10" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M18 8h4l-2 3.6z" fill="#0ea5c6" />
+        </svg>
+      </div>
+      <div class="loading">
+        <div>Starting VoyseraCode…</div>
+        <p dir="rtl" lang="ar">جارٍ تشغيل فويسيرا كود…</p>
+        <div class="bar"><i></i></div>
+      </div>
+      <div class="failed">
+        <div>VoyseraCode couldn't start. Restart the app; if it keeps happening, email hello@voysera.si.</div>
+        <p dir="rtl" lang="ar">تعذّر تشغيل فويسيرا كود. أعد تشغيل التطبيق، وإن تكرر ذلك راسلنا على hello@voysera.si.</p>
+      </div>
+    </main>
+  </body>
+</html>

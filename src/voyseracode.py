@@ -34,6 +34,8 @@ GATEWAY_URL = os.environ.get("VOYSERACODE_GATEWAY_URL", "https://api.code.voyser
 APP_VERSION = os.environ.get("VOYSERACODE_VERSION", "0.1.0")
 USER_AGENT = f"VoyseraCode/{APP_VERSION}"
 SOURCE_URL = "https://github.com/ZaidKaraymeh/voyseracode"
+# The desktop shell registers this scheme and forwards the code to /api/voyseracode/callback.
+APP_REDIRECT = "voyseracode://auth/callback"
 STATE_FILE = os.path.join(DATA_DIR, "voyseracode.json")
 
 ENDPOINT_NAME = "VoyseraCode"

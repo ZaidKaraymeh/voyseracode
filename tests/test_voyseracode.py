@@ -155,6 +155,45 @@ def test_unknown_state_is_refused(db, monkeypatch):
     assert res.status_code == 400
 
 
+class FakeAuth:
+    def __init__(self):
+        self.users = {}
+
+    @property
+    def is_configured(self):
+        return bool(self.users)
+
+    def setup(self, username, password):
+        self.users[username] = {"is_admin": True, "password": password}
+        return True
+
+    def list_users(self):
+        return [{"username": u, "is_admin": d["is_admin"]} for u, d in self.users.items()]
+
+    def create_session_trusted(self, username):
+        return f"session-for-{username}"
+
+
+def test_desktop_launch_signs_in_without_a_password(monkeypatch):
+    client = _client(monkeypatch)
+    client.app.state.auth_manager = FakeAuth()
+    monkeypatch.delenv("VOYSERACODE_LAUNCH_TOKEN", raising=False)
+    assert client.get("/api/voyseracode/launch?token=x", follow_redirects=False).status_code == 404
+    monkeypatch.setenv("VOYSERACODE_LAUNCH_TOKEN", "launch-secret")
+    assert client.get("/api/voyseracode/launch?token=wrong", follow_redirects=False).status_code == 404
+    res = client.get("/api/voyseracode/launch?token=launch-secret", follow_redirects=False)
+    assert res.status_code == 303
+    assert res.headers["location"] == "/"
+    assert "odysseus_session=session-for-admin" in res.headers["set-cookie"]
+    assert client.app.state.auth_manager.users["admin"]["is_admin"] is True
+
+
+def test_desktop_shell_sign_in_returns_through_the_app_link(db, monkeypatch):
+    client = _client(monkeypatch)
+    url = client.post("/api/voyseracode/signin?via=app").json()["url"]
+    assert parse_qs(urlparse(url).query)["redirect"][0] == "voyseracode://auth/callback"
+
+
 def test_status_and_sign_out(db, settings_store, state_file, monkeypatch):
     monkeypatch.setattr(vr.voyseracode, "fetch_models", lambda base, key: MODELS)
     monkeypatch.setattr(

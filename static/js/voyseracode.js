@@ -162,7 +162,8 @@ async function refresh() {
 
 async function signIn() {
   try {
-    const { url } = await api('signin', 'POST');
+    // Inside the desktop shell the approval comes back as a voyseracode:// link.
+    const { url } = await api(globalThis.__TAURI__ ? 'signin?via=app' : 'signin', 'POST');
     openExternal(url);
   } catch (e) {
     console.warn('VoyseraCode sign-in failed to start', e);
