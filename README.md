@@ -28,7 +28,9 @@ tracking upstream `main`. The changes are kept small so upstream fixes merge cle
 | --- | --- |
 | Sign in with VoyseraCode (authorization code + PKCE), device key stored encrypted on a model endpoint | `src/voyseracode.py`, `routes/voyseracode_routes.py`, `app.py` |
 | Usage purpose header and User-Agent on gateway calls | `src/endpoint_resolver.py`, `src/llm_core.py` |
-| Credit chip, sign-in button, about + source link | `static/js/voyseracode.js`, `static/index.html` |
+| Credit chip, sign-in button, language switch, about + source link | `static/js/voyseracode.js`, `static/index.html` |
+| Arabic interface, right-to-left, per-paragraph bidi in messages | `static/js/i18n.js`, `static/js/i18n/ar.js`, `static/css/vc-i18n.css`, `static/fonts/ibm-plex-sans-arabic/` |
+| Desktop auto sign-in (per-launch token) | `routes/voyseracode_routes.py` (`/launch`) |
 | Desktop defaults: embedded vector store, DuckDuckGo search, loopback + auth | `src/desktop_defaults.py`, `src/chroma_client.py`, `launcher.py` |
 | Desktop shell (Tauri), installers, auto-update | `desktop/` |
 
