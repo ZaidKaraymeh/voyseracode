@@ -429,6 +429,9 @@ def build_headers(api_key: Optional[str], base: str) -> Dict[str, str]:
         return chatgpt_headers(api_key)
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
+    from src.voyseracode import is_voyseracode_base, voyseracode_headers
+    if is_voyseracode_base(base):
+        headers.update(voyseracode_headers())
     if provider == "openrouter":
         headers.setdefault("HTTP-Referer", "https://github.com/odysseus-dev/odysseus")
         headers.setdefault("X-OpenRouter-Title", "Odysseus")
@@ -510,6 +513,9 @@ def resolve_endpoint(
             return fallback_url, fallback_model, fallback_headers
         chat_url = build_chat_url(base)
         headers = build_headers(api_key, base)
+        from src.voyseracode import PURPOSES, is_voyseracode_base
+        if is_voyseracode_base(base):
+            headers["X-VC-Purpose"] = PURPOSES.get(setting_prefix, setting_prefix)
 
         # Discard a configured model the user has since disabled on the
         # endpoint (e.g. a stale `default_model` left pointing at a now-hidden

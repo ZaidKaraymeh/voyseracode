@@ -1,0 +1,65 @@
+# VoyseraCode: weekly upstream sync.
+# Merges odysseus-dev/odysseus `main` (the curated branch) into a sync branch, runs our checks and
+# opens a pull request into `voyseracode`. Conflicts are left for a person: keep our patch small.
+name: voyseracode / upstream sync
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"  # Mondays 05:00 UTC (08:00 Bahrain)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: voyseracode
+          fetch-depth: 0
+      - name: Merge upstream main
+        id: merge
+        run: |
+          git config user.name "voyseracode-bot"
+          git config user.email "voyseracode-bot@users.noreply.github.com"
+          git remote add upstream https://github.com/odysseus-dev/odysseus.git
+          git fetch upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Already up to date."; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          branch="sync/upstream-$(date -u +%Y%m%d)"
+          git checkout -b "$branch"
+          if git merge --no-edit upstream/main; then
+            echo "conflict=false" >> "$GITHUB_OUTPUT"
+          else
+            git merge --abort
+            git merge --no-commit upstream/main || true
+            git add -A
+            git commit -m "Merge upstream main (CONFLICTS: resolve before merging)" || true
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+          fi
+          git push origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.merge.outputs.changed == 'true' && steps.merge.outputs.conflict == 'false'
+        with:
+          python-version: "3.12"
+      - name: Our checks on the merged tree
+        if: steps.merge.outputs.changed == 'true' && steps.merge.outputs.conflict == 'false'
+        run: |
+          pip install -r requirements.txt pyyaml
+          python -m pytest tests/test_voyseracode.py tests/test_launcher.py tests/test_chroma_client.py \
+            tests/test_endpoint_resolver_headers.py tests/test_copilot_routes.py -q
+      - name: Open pull request
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Upstream sync $(date -u +%Y-%m-%d)"
+          if [ "${{ steps.merge.outputs.conflict }}" = "true" ]; then title="$title (conflicts)"; fi
+          gh pr create --base voyseracode --head "${{ steps.merge.outputs.branch }}" --title "$title" \
+            --body "Merges odysseus-dev/odysseus main. Check the VoyseraCode patch points: src/voyseracode.py, routes/voyseracode_routes.py, src/endpoint_resolver.py (build_headers, resolve_endpoint), src/llm_core.py (request headers, provider label), src/chroma_client.py (embedded mode), launcher.py, static/index.html, static/js/voyseracode.js."

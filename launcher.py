@@ -38,15 +38,25 @@ if sys.stderr is None:
 
 splash_root = None
 
+# VoyseraCode desktop defaults (embedded vectors, DuckDuckGo, loopback + auth); env wins.
+from src.desktop_defaults import apply as _apply_desktop_defaults
+_apply_desktop_defaults()
+
+# Run by the Tauri shell (packaging/desktop): it owns the window, so no splash,
+# tray or browser tab from here.
+SIDECAR = os.getenv("VOYSERACODE_SIDECAR", "") == "1"
+
 # If running from a frozen PyInstaller bundle, launch the splash screen IMMEDIATELY
 if getattr(sys, 'frozen', False):
     import tkinter as tk
 
     def show_splash_instantly():
         global splash_root
+        if SIDECAR:
+            return
         try:
             splash_root = tk.Tk()
-            splash_root.title("Odysseus")
+            splash_root.title("VoyseraCode")
             splash_root.overrideredirect(True)
             splash_root.configure(bg="#1a1c23")
 
@@ -60,7 +70,7 @@ if getattr(sys, 'frozen', False):
             y = (hs - h) // 2
             splash_root.geometry(f"{w}x{h}+{x}+{y}")
 
-            tk.Label(splash_root, text="⛵ Odysseus", font=("Segoe UI", 22, "bold"), bg="#1a1c23", fg="#e06c75").pack(pady=(22, 2))
+            tk.Label(splash_root, text="VoyseraCode", font=("Segoe UI", 22, "bold"), bg="#1a1c23", fg="#e06c75").pack(pady=(22, 2))
             tk.Label(splash_root, text="Launching background services...", font=("Segoe UI", 10), bg="#1a1c23", fg="#d1d4e0").pack(pady=2)
             tk.Label(splash_root, text="Please wait, this will take a few seconds.", font=("Segoe UI", 8, "italic"), bg="#1a1c23", fg="#5c6370").pack(pady=(12, 0))
 
@@ -102,13 +112,13 @@ def setup_system_tray(url):
         import pystray
         icon_img = create_tray_image()
         menu = (
-            pystray.MenuItem('Open Odysseus', lambda icon, item: on_open_browser(icon, item, url), default=True),
+            pystray.MenuItem('Open VoyseraCode', lambda icon, item: on_open_browser(icon, item, url), default=True),
             pystray.MenuItem('Exit', on_exit)
         )
         tray_icon = pystray.Icon(
-            "Odysseus",
+            "VoyseraCode",
             icon_img,
-            "Odysseus",
+            "VoyseraCode",
             menu
         )
         tray_icon.run()
@@ -140,7 +150,7 @@ if __name__ == "__main__":
     bind_port = int(os.getenv("APP_PORT", "7011"))
     url = f"http://{bind_host}:{bind_port}"
 
-    if getattr(sys, 'frozen', False):
+    if getattr(sys, 'frozen', False) and not SIDECAR:
         # Start browser manager thread
         threading.Thread(target=open_browser, args=(url,), daemon=True).start()
         # Start system tray manager thread

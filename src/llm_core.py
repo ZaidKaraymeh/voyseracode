@@ -1332,6 +1332,8 @@ def _provider_label(url: str) -> str:
     if is_chatgpt_subscription_base(url): return "ChatGPT Subscription"
     from src.copilot import is_copilot_base
     if is_copilot_base(url): return "GitHub Copilot"
+    from src.voyseracode import is_voyseracode_base
+    if is_voyseracode_base(url): return "VoyseraCode"
     if _host_match(url, "featherless.ai"): return "Featherless.ai"
     if _host_match(url, "cerebras.ai"):
         return "cerebras"
@@ -2340,6 +2342,10 @@ def llm_call(url: str, model: str, messages: List[Dict], temperature: float = LL
         if provider == "copilot":
             from src.copilot import apply_request_headers
             apply_request_headers(h, messages_copy)
+        from src.voyseracode import is_voyseracode_base
+        if is_voyseracode_base(url):
+            from src.voyseracode import apply_request_headers as _vc_request_headers
+            _vc_request_headers(h, messages_copy)
         payload = {
             "model": model,
             "messages": messages_copy,
@@ -2746,6 +2752,10 @@ async def llm_call_async(
         if provider == "copilot":
             from src.copilot import apply_request_headers
             apply_request_headers(h, messages_copy)
+        from src.voyseracode import is_voyseracode_base
+        if is_voyseracode_base(url):
+            from src.voyseracode import apply_request_headers as _vc_request_headers
+            _vc_request_headers(h, messages_copy)
         payload = {
             "model": model,
             "messages": messages_copy,
@@ -3054,6 +3064,10 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
         if provider == "copilot":
             from src.copilot import apply_request_headers
             apply_request_headers(h, messages_copy)
+        from src.voyseracode import is_voyseracode_base
+        if is_voyseracode_base(url):
+            from src.voyseracode import apply_request_headers as _vc_request_headers
+            _vc_request_headers(h, messages_copy)
 
     # Connect budget from LLMConfig.CONNECT_TIMEOUT (env LLM_CONNECT_TIMEOUT).
     # The dead-host cooldown still bounds a genuinely unreachable upstream, so a

@@ -276,6 +276,8 @@ if AUTH_ENABLED:
         "/api/health",
         "/api/version",
         "/login",
+        # VoyseraCode sign-in: the single-use state minted by /signin is the credential.
+        "/api/voyseracode/callback",
     }
     AUTH_EXEMPT_PREFIXES = ["/static"]
     # Dynamic paths whose own handler proves identity via a path-embedded
@@ -789,6 +791,10 @@ app.include_router(setup_model_routes(model_discovery))
 # GitHub Copilot device-flow login
 from routes.copilot_routes import setup_copilot_routes
 app.include_router(setup_copilot_routes())
+
+# VoyseraCode account sign-in and credit status
+from routes.voyseracode_routes import setup_voyseracode_routes
+app.include_router(setup_voyseracode_routes())
 
 # ChatGPT Subscription device-flow login
 from routes.chatgpt_subscription_routes import setup_chatgpt_subscription_routes

@@ -46,6 +46,22 @@ def get_chroma_client():
             "dependency with: pip install chromadb-client"
         ) from e
 
+    # Desktop builds have no Chroma service: CHROMADB_MODE=embedded keeps the
+    # vector store in the data directory (needs the full `chromadb` package).
+    if os.getenv("CHROMADB_MODE", "").strip().lower() == "embedded":
+        if not hasattr(chromadb, "PersistentClient"):
+            raise RuntimeError(
+                "CHROMADB_MODE=embedded needs the full `chromadb` package, not chromadb-client."
+            )
+        from src.constants import DATA_DIR
+        path = os.getenv("CHROMADB_PATH") or os.path.join(DATA_DIR, "chroma")
+        os.makedirs(path, exist_ok=True)
+        client = chromadb.PersistentClient(path=path)
+        client.heartbeat()
+        _client = client
+        logger.info(f"ChromaDB embedded: {path}")
+        return _client
+
     host = os.getenv("CHROMADB_HOST", "localhost")
     port = int(os.getenv("CHROMADB_PORT", "8100"))
 

@@ -1,3 +1,60 @@
+# VoyseraCode
+
+**Arabic-first AI on your computer.** VoyseraCode is a desktop AI workspace (chat, agents, MCP tools,
+deep research, documents, notes) with Chinese frontier models such as DeepSeek and Qwen built in, sold
+on monthly credit plans. Made in Bahrain for the Middle East and the world.
+
+- Website and download: **https://code.voysera.si**
+- Account, plans and usage: https://app.code.voysera.si
+- Model gateway (OpenAI- and Anthropic-compatible): `https://api.code.voysera.si/v1`
+
+<div dir="rtl" lang="ar">
+
+## فويسيرا كود
+
+**ذكاء اصطناعي بالعربية أولًا على جهازك.** فويسيرا كود مساحة عمل ذكاء اصطناعي لسطح المكتب: محادثة،
+وكلاء، أدوات MCP، بحث معمّق، مستندات وملاحظات، مع نماذج مثل DeepSeek وQwen جاهزة للاستخدام، وخطط شهرية
+بالرصيد. صُنع في البحرين للشرق الأوسط والعالم. نزّله من **https://code.voysera.si**.
+
+</div>
+
+## What this fork changes
+
+VoyseraCode is a fork of [Odysseus](https://github.com/odysseus-dev/odysseus) by its contributors,
+tracking upstream `main`. The changes are kept small so upstream fixes merge cleanly every week
+(`.github/workflows/voyseracode-sync.yml`):
+
+| Change | Where |
+| --- | --- |
+| Sign in with VoyseraCode (authorization code + PKCE), device key stored encrypted on a model endpoint | `src/voyseracode.py`, `routes/voyseracode_routes.py`, `app.py` |
+| Usage purpose header and User-Agent on gateway calls | `src/endpoint_resolver.py`, `src/llm_core.py` |
+| Credit chip, sign-in button, about + source link | `static/js/voyseracode.js`, `static/index.html` |
+| Desktop defaults: embedded vector store, DuckDuckGo search, loopback + auth | `src/desktop_defaults.py`, `src/chroma_client.py`, `launcher.py` |
+| Desktop shell (Tauri), installers, auto-update | `desktop/` |
+
+Everything else (local models, your own API keys, MCP, shell, files) works as in Odysseus.
+
+## Build from source
+
+```bash
+git clone --branch voyseracode https://github.com/ZaidKaraymeh/voyseracode.git
+cd voyseracode
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python setup.py
+VOYSERACODE_SIDECAR= python launcher.py   # http://127.0.0.1:7011
+```
+
+## License
+
+AGPL-3.0-or-later, like Odysseus (see [LICENSE](LICENSE) and [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md)).
+Every VoyseraCode release links to the exact source it was built from. "Odysseus" belongs to its
+project; VoyseraCode is not affiliated with or endorsed by the Odysseus maintainers.
+
+---
+
+*The upstream Odysseus README follows.*
+
 <p align="center">
   <img src="assets/branding/odysseus-wordmark.png" alt="Odysseus" width="238">
 </p>

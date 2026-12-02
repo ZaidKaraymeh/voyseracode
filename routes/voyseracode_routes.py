@@ -1,0 +1,292 @@
+# routes/voyseracode_routes.py
+"""VoyseraCode sign-in, status and sign-out (see :mod:`src.voyseracode`).
+
+  POST /api/voyseracode/signin    admin   → {url}: open it in the system browser
+  GET  /api/voyseracode/callback  public  → the account site sends the browser here
+  GET  /api/voyseracode/status    user    → signed in?, workspace, plan, credits
+  POST /api/voyseracode/signout   admin
+
+The callback needs no session (the system browser may not share the app's
+cookies): the single-use ``state`` minted by ``/signin`` is its credential, and
+the PKCE verifier never leaves this process.
+"""
+
+import html
+import ipaddress
+import json
+import logging
+import platform
+import secrets
+import threading
+import time
+import uuid
+from typing import Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse
+
+from core.database import ModelEndpoint, SessionLocal
+from core.middleware import require_admin
+from src import voyseracode
+from src.auth_helpers import get_current_user
+
+logger = logging.getLogger(__name__)
+
+PENDING_TTL = 600
+_pending: Dict[str, Dict] = {}
+_pending_lock = threading.Lock()
+_status_cache: Dict[str, tuple] = {}
+STATUS_CACHE_S = 20
+
+
+def _loopback_base(request: Request) -> str:
+    """This server's address as the account site will accept it: loopback only."""
+    host = request.url.hostname or "127.0.0.1"
+    port = request.url.port or 80
+    try:
+        loop = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loop = False
+    return f"http://{host if loop else '127.0.0.1'}:{port}"
+
+
+def _remember(state: str, data: Dict) -> None:
+    now = time.time()
+    with _pending_lock:
+        for key in [k for k, v in _pending.items() if now - v["created"] > PENDING_TTL]:
+            _pending.pop(key, None)
+        _pending[state] = {**data, "created": now}
+
+
+def _take(state: str) -> Optional[Dict]:
+    with _pending_lock:
+        data = _pending.pop(state, None)
+    if data is None or time.time() - data["created"] > PENDING_TTL:
+        return None
+    return data
+
+
+def _endpoint_for(db, owner: Optional[str]):
+    q = db.query(ModelEndpoint).filter(ModelEndpoint.name == voyseracode.ENDPOINT_NAME)
+    rows = [ep for ep in q.all() if voyseracode.is_voyseracode_base(ep.base_url)]
+    mine = [ep for ep in rows if ep.owner == owner]
+    return (mine or rows or [None])[0]
+
+
+def _provision_endpoint(key: str, base: str, owner: Optional[str]) -> Dict:
+    """Create or refresh the owner's VoyseraCode endpoint with a new device key."""
+    try:
+        models: List[Dict] = voyseracode.fetch_models(base, key)
+    except Exception as e:
+        logger.warning("VoyseraCode model fetch failed during provisioning: %s", e)
+        models = []
+    text_ids = [m["id"] for m in models if m.get("kind", "text") == "text"]
+    db = SessionLocal()
+    try:
+        ep = _endpoint_for(db, owner)
+        if ep is None:
+            ep = ModelEndpoint(
+                id=str(uuid.uuid4())[:8],
+                name=voyseracode.ENDPOINT_NAME,
+                base_url=base,
+                model_type="llm",
+                owner=owner,
+            )
+            db.add(ep)
+        ep.base_url = base
+        ep.api_key = key
+        ep.is_enabled = True
+        ep.supports_tools = True
+        ep.endpoint_kind = "api"
+        if text_ids:
+            ep.cached_models = json.dumps(text_ids)
+        db.commit()
+        result = {"id": ep.id, "base_url": ep.base_url, "models": text_ids}
+    finally:
+        db.close()
+    try:
+        from routes.model_routes import _invalidate_models_cache
+
+        _invalidate_models_cache()
+    except Exception:
+        pass
+    return result
+
+
+def _apply_defaults(endpoint_id: str, models: List[str]) -> None:
+    """Point the default chat and background models at VoyseraCode, unless chosen already."""
+    from src.settings import load_settings, save_settings
+
+    settings = load_settings()
+    changed = False
+    if not settings.get("default_endpoint_id"):
+        settings["default_endpoint_id"] = endpoint_id
+        settings["default_model"] = (
+            voyseracode.DEFAULT_CHAT_MODEL if voyseracode.DEFAULT_CHAT_MODEL in models else (models[0] if models else "")
+        )
+        changed = True
+    if not settings.get("utility_endpoint_id") and voyseracode.DEFAULT_UTILITY_MODEL in models:
+        settings["utility_endpoint_id"] = endpoint_id
+        settings["utility_model"] = voyseracode.DEFAULT_UTILITY_MODEL
+        changed = True
+    if changed:
+        save_settings(settings)
+
+
+def _clear_defaults(endpoint_id: str) -> None:
+    from src.settings import load_settings, save_settings
+
+    settings = load_settings()
+    changed = False
+    for role in ("default", "utility", "task", "research"):
+        if settings.get(f"{role}_endpoint_id") == endpoint_id:
+            settings[f"{role}_endpoint_id"] = ""
+            settings[f"{role}_model"] = ""
+            changed = True
+    if changed:
+        save_settings(settings)
+
+
+PAGE = """<!doctype html><html lang="{lang}" dir="{dir}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>VoyseraCode</title>
+<style>body{{font-family:system-ui,"Segoe UI","IBM Plex Sans Arabic",sans-serif;background:#fbfbfc;color:#0b0c10;
+display:grid;place-items:center;min-height:100vh;margin:0}}main{{max-width:420px;padding:32px;border:1px solid #e5e7eb;
+border-radius:20px;background:#fff;text-align:center}}h1{{font-size:20px}}p{{color:#555;line-height:1.6}}
+.ok{{color:#0a7d4f}}.bad{{color:#b42318}}</style></head><body><main>
+<h1 class="{cls}">{title}</h1><p>{body}</p><p dir="rtl" lang="ar">{body_ar}</p></main></body></html>"""
+
+
+def _page(ok: bool, detail: str = "") -> HTMLResponse:
+    if ok:
+        title, body, body_ar = (
+            "Signed in to VoyseraCode",
+            "You can close this tab and return to the VoyseraCode app.",
+            "تم تسجيل الدخول. يمكنك إغلاق هذه الصفحة والعودة إلى تطبيق فويسيرا كود.",
+        )
+    else:
+        title, body, body_ar = (
+            "Sign-in didn't finish",
+            f"{html.escape(detail)} Start again from the app.",
+            "لم يكتمل تسجيل الدخول. ابدأ من جديد من التطبيق.",
+        )
+    return HTMLResponse(
+        PAGE.format(lang="en", dir="ltr", cls="ok" if ok else "bad", title=title, body=body, body_ar=body_ar),
+        status_code=200 if ok else 400,
+    )
+
+
+def setup_voyseracode_routes() -> APIRouter:
+    router = APIRouter(prefix="/api/voyseracode", tags=["voyseracode"])
+
+    @router.post("/signin")
+    async def signin(request: Request):
+        require_admin(request)
+        verifier = voyseracode.new_verifier()
+        state = secrets.token_urlsafe(24)
+        redirect = f"{_loopback_base(request)}/api/voyseracode/callback"
+        _remember(state, {"verifier": verifier, "redirect": redirect, "owner": get_current_user(request) or None})
+        url = voyseracode.authorize_url(
+            challenge=voyseracode.challenge_of(verifier),
+            state=state,
+            redirect=redirect,
+            device=platform.node()[:60],
+            os_name=f"{platform.system()} {platform.release()}"[:40],
+        )
+        return {"url": url}
+
+    @router.get("/callback")
+    async def callback(code: str = "", state: str = ""):
+        pending = _take(state) if state else None
+        if pending is None or not code:
+            return _page(False, "This sign-in link has expired.")
+        try:
+            data = voyseracode.exchange_code(code, pending["verifier"], pending["redirect"])
+        except Exception as e:
+            logger.warning("VoyseraCode code exchange failed: %s", e)
+            return _page(False, str(e))
+        base = data.get("openai_base_url") or voyseracode.GATEWAY_URL
+        try:
+            ep = _provision_endpoint(data["key"], base, pending["owner"])
+            _apply_defaults(ep["id"], ep["models"])
+        except Exception as e:
+            logger.exception("VoyseraCode provisioning failed")
+            return _page(False, f"Signed in, but setting up models failed: {e}")
+        voyseracode.save_state(
+            {
+                "workspace": data.get("workspace", ""),
+                "email": data.get("email", ""),
+                "account_url": data.get("account_url") or voyseracode.ACCOUNT_URL,
+                "key_id": data.get("key_id", ""),
+                "endpoint_id": ep["id"],
+                "signed_in_at": int(time.time()),
+            }
+        )
+        _status_cache.clear()
+        return _page(True)
+
+    @router.get("/status")
+    async def status(request: Request):
+        owner = get_current_user(request) or None
+        state = voyseracode.load_state()
+        base_out = {
+            "account_url": state.get("account_url") or voyseracode.ACCOUNT_URL,
+            "source_url": voyseracode.SOURCE_URL,
+            "version": voyseracode.APP_VERSION,
+        }
+        db = SessionLocal()
+        try:
+            ep = _endpoint_for(db, owner)
+            key = ep.api_key if ep is not None and ep.is_enabled else None
+            base = ep.base_url if ep is not None else ""
+        finally:
+            db.close()
+        if not key:
+            return {"signed_in": False, **base_out}
+        cached = _status_cache.get(key)
+        if cached and time.time() - cached[0] < STATUS_CACHE_S:
+            me = cached[1]
+        else:
+            try:
+                me = voyseracode.fetch_me(base, key)
+            except Exception as e:
+                logger.debug("VoyseraCode status unavailable: %s", e)
+                me = {"error": "offline"}
+            _status_cache[key] = (time.time(), me)
+        return {
+            "signed_in": me.get("error") != "invalid_api_key",
+            "workspace": state.get("workspace", ""),
+            "email": state.get("email", ""),
+            "plan": me.get("plan", ""),
+            "credits": me.get("credits"),
+            "upgrade_url": me.get("upgrade_url") or f"{base_out['account_url']}/billing",
+            "error": me.get("error", ""),
+            "message": me.get("message", ""),
+            **base_out,
+        }
+
+    @router.post("/signout")
+    async def signout(request: Request):
+        require_admin(request)
+        owner = get_current_user(request) or None
+        db = SessionLocal()
+        try:
+            ep = _endpoint_for(db, owner)
+            if ep is None:
+                raise HTTPException(404, "Not signed in")
+            endpoint_id = ep.id
+            db.delete(ep)
+            db.commit()
+        finally:
+            db.close()
+        _clear_defaults(endpoint_id)
+        voyseracode.clear_state()
+        _status_cache.clear()
+        try:
+            from routes.model_routes import _invalidate_models_cache
+
+            _invalidate_models_cache()
+        except Exception:
+            pass
+        return {"ok": True}
+
+    return router
