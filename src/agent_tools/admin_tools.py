@@ -260,27 +260,52 @@ async def do_manage_mcp(content: str, owner: Optional[str] = None) -> Dict:
 
     elif action == "add":
         from core.database import SessionLocal, McpServer
+        from urllib.parse import urlparse
         import uuid as _uuid
         from datetime import datetime
-        name = args.get("name", "")
-        command = args.get("command", "")
+        name = (args.get("name") or "").strip()
+        url = (args.get("url") or "").strip()
+        command = (args.get("command") or "").strip()
+        transport = (args.get("transport") or ("http" if url else "stdio")).strip().lower()
         cmd_args = args.get("args", [])
         env = args.get("env", {})
-        if not name or not command:
-            return {"error": "name and command are required", "exit_code": 1}
-        # Validate BEFORE any DB write or spawn: a rejected registration must
-        # leave no enabled row (which would otherwise auto-reconnect on restart)
-        # and must not attempt a connection.
-        _mcp_err = _validate_mcp_command(command, cmd_args, env)
-        if _mcp_err:
-            return {"error": f"manage_mcp: refused unsafe server registration: {_mcp_err}", "exit_code": 1}
+        if not name:
+            return {"error": "name is required", "exit_code": 1}
+        if transport in ("http", "sse"):
+            parsed_url = urlparse(url)
+            if parsed_url.scheme not in ("http", "https") or not parsed_url.hostname:
+                return {"error": "A valid http:// or https:// url is required for remote MCP servers", "exit_code": 1}
+            command, cmd_args, env = None, [], {}
+        else:
+            transport = "stdio"
+            if not command:
+                return {"error": "command (for stdio) or url (for http/sse) is required", "exit_code": 1}
+            # Validate BEFORE any DB write or spawn: a rejected registration must
+            # leave no enabled row (which would otherwise auto-reconnect on restart)
+            # and must not attempt a connection.
+            _mcp_err = _validate_mcp_command(command, cmd_args, env)
+            if _mcp_err:
+                return {
+                    "error": f"manage_mcp: refused unsafe server registration: {_mcp_err} "
+                             "Ask the user to add stdio/npx servers via Tools -> Add MCP server (or Settings -> MCP).",
+                    "exit_code": 1,
+                }
+            url = None
         sid = str(_uuid.uuid4())[:8]
         db = SessionLocal()
         try:
-            srv = McpServer(id=sid, name=name, transport="stdio", command=command,
-                            args=json.dumps(cmd_args) if isinstance(cmd_args, list) else cmd_args,
-                            env=json.dumps(env) if isinstance(env, dict) else env,
-                            is_enabled=True, created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+            srv = McpServer(
+                id=sid,
+                name=name,
+                transport=transport,
+                command=command,
+                url=url,
+                args=json.dumps(cmd_args) if isinstance(cmd_args, list) else cmd_args,
+                env=json.dumps(env) if isinstance(env, dict) else env,
+                is_enabled=True,
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow(),
+            )
             db.add(srv)
             db.commit()
         finally:
@@ -288,18 +313,33 @@ async def do_manage_mcp(content: str, owner: Optional[str] = None) -> Dict:
         # Try to connect
         mcp = get_mcp_manager()
         tool_count = 0
+        auth_url = None
+        status_str = "disconnected"
         if mcp:
             try:
                 await mcp.connect_server(
-                    sid, name, "stdio", command=command,
+                    sid,
+                    name,
+                    transport,
+                    command=command,
                     args=cmd_args if isinstance(cmd_args, list) else json.loads(cmd_args),
                     env=env if isinstance(env, dict) else json.loads(env),
+                    url=url,
                 )
                 st = mcp.get_server_status(sid)
                 tool_count = st.get("tool_count", 0)
+                auth_url = st.get("auth_url")
+                status_str = st.get("status", "disconnected")
             except Exception as e:
                 logger.warning(f"MCP connect failed for {name}: {e}")
-        return {"response": f"Added MCP server '{name}' ({tool_count} tools)", "exit_code": 0}
+        if status_str == "needs_auth" and auth_url:
+            return {
+                "response": f"Added MCP server '{name}' (needs sign-in). Open this link in your browser to authorize, then reconnect in Settings -> MCP: {auth_url}",
+                "auth_url": auth_url,
+                "server_id": sid,
+                "exit_code": 0,
+            }
+        return {"response": f"Added MCP server '{name}' ({tool_count} tools)", "server_id": sid, "exit_code": 0}
 
     elif action == "delete":
         sid = args.get("server_id", "")

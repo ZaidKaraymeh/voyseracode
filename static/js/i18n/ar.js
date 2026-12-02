@@ -126,6 +126,8 @@ export const AR = {
   'Paste a config from a README (Cursor / Claude Desktop format)': 'الصق إعدادات من ملف README (بصيغة Cursor أو Claude Desktop)',
   'Tip: in Agent mode you can also just ask, e.g. “connect the GitHub MCP server”.': 'نصيحة: في وضع الوكيل يمكنك أن تطلب ذلك مباشرة، مثل «اربط خادم GitHub MCP».',
   'Add another': 'إضافة خادم آخر',
+  'Install MCP servers': 'تثبيت خوادم MCP',
+  'Sign in ↗': 'تسجيل الدخول ↗',
   'Always allow all': 'السماح دائمًا بالكل',
   'Files': 'الملفات',
   'Browser': 'المتصفح',

@@ -781,12 +781,57 @@ html[dir="rtl"] .vc-node-caret svg {
   opacity: 0.75;
 }
 .vc-mcp-result {
-  white-space: pre-wrap;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding: 12px;
   border-radius: 12px;
   background: var(--panel);
   direction: ltr;
   text-align: left;
+  font: 12.5px/1.45 "Fira Code", ui-monospace, monospace;
+}
+.vc-mcp-result-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.vc-mcp-auth-btn,
+.vc-mcp-banner-btn {
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, var(--red) 55%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--fg);
+  padding: 4px 11px;
+  font: 600 12px/1.2 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.vc-mcp-auth-btn:hover,
+.vc-mcp-banner-btn:hover {
+  background: color-mix(in srgb, var(--red) 24%, transparent);
+}
+.vc-mcp-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--red) 35%, var(--border));
+  background: color-mix(in srgb, var(--red) 8%, var(--panel));
+  font-size: 12.5px;
+}
+.vc-mcp-banner[hidden] {
+  display: none;
+}
+.vc-mcp-banner-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Loading screen: brand colours instead of the upstream wave tint. */

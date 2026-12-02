@@ -375,7 +375,7 @@ def _read_whole(resource: Any, limit: int) -> _WholeFileRead:
     Only a binding admitted as absent can prove absence. Disappearance of an
     existing identity, replacement, or any validation/access failure is unknown.
     """
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
     try:
         resource.validate()
         if resource.identity is None:

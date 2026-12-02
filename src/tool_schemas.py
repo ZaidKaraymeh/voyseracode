@@ -1217,9 +1217,11 @@ FUNCTION_TOOL_SCHEMAS = [
                     "action": {"type": "string", "enum": ["list", "add", "delete", "enable", "disable", "reconnect", "list_tools"]},
                     "server_id": {"type": "string", "description": "Server ID (for delete/enable/disable/reconnect)"},
                     "name": {"type": "string", "description": "Server name (for add)"},
-                    "command": {"type": "string", "description": "Command to run e.g. npx (for add)"},
-                    "args": {"type": "array", "items": {"type": "string"}, "description": "Command arguments (for add)"},
-                    "env": {"type": "object", "description": "Environment variables (for add)"}
+                    "transport": {"type": "string", "enum": ["stdio", "http", "sse"], "description": "Transport type (for add; defaults to http when url is set, else stdio)"},
+                    "url": {"type": "string", "description": "Remote MCP server URL e.g. https://mcp.figma.com/mcp (for http/sse add)"},
+                    "command": {"type": "string", "description": "Command to run (for stdio add)"},
+                    "args": {"type": "array", "items": {"type": "string"}, "description": "Command arguments (for stdio add)"},
+                    "env": {"type": "object", "description": "Environment variables (for stdio add)"}
                 },
                 "required": ["action"]
             }

@@ -66,6 +66,44 @@ const GALLERY = [
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+function openExternal(url) {
+  const tauri = globalThis.__TAURI__;
+  if (tauri?.opener?.openUrl) return tauri.opener.openUrl(url);
+  if (tauri?.shell?.open) return tauri.shell.open(url);
+  window.open(url, '_blank', 'noopener');
+  return undefined;
+}
+
+/** Extract the first balanced JSON object from prose or code fences when needed. */
+function extractJsonObject(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('{')) {
+    try { return JSON.parse(trimmed); } catch (_) { /* fall through to balanced scan */ }
+  }
+  const start = trimmed.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (inString) {
+      if (escaped) { escaped = false; continue; }
+      if (ch === '\\') { escaped = true; continue; }
+      if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return JSON.parse(trimmed.slice(start, i + 1));
+    }
+  }
+  return null;
+}
+
 async function addServer(cfg) {
   const fd = new FormData();
   fd.append('name', cfg.name);
@@ -82,10 +120,12 @@ async function addServer(cfg) {
 
 /** Servers from pasted JSON: {"mcpServers": {...}}, {"servers": {...}} or a single server. */
 export function parseConfig(text) {
-  const raw = JSON.parse(text);
+  const raw = extractJsonObject(text);
+  if (!raw || typeof raw !== 'object') throw new Error('Invalid JSON');
   const table = raw.mcpServers || raw.servers || raw.mcp?.servers || null;
   const entries = table ? Object.entries(table) : [[raw.name || 'MCP server', raw]];
   return entries.map(([name, s]) => {
+    if (!s || typeof s !== 'object') return { name, command: '', url: '' };
     const url = s.url || s.serverUrl || '';
     return {
       name,
@@ -159,23 +199,43 @@ function pick(item) {
 }
 
 async function runAdd(servers) {
+  if (!modal) openMcpGallery();
+  modal.style.display = 'flex';
   const body = modal.querySelector('.vc-mcp-body');
   body.innerHTML = `<p class="vc-mcp-lead">Connecting ${servers.length === 1 ? esc(servers[0].name) : `${servers.length} servers`}… (the first start can take a minute while it downloads)</p>`;
-  const results = [];
+  const rows = [];
   for (const s of servers) {
     try {
       const r = await addServer(s);
-      if (r.auth_url) window.open(r.auth_url, '_blank', 'noopener');
+      if (r.auth_url) openExternal(r.auth_url);
       const mark = r.connected ? '✓' : r.needs_auth || r.needs_oauth ? '…' : '✗';
-      const note = r.connected ? `${r.tool_count} tools` : r.needs_auth || r.needs_oauth ? 'sign in in the browser window, then reconnect in Settings → MCP' : r.error || 'saved, not connected';
-      results.push(`${mark} ${s.name} (${note})`);
+      const note = r.connected ? `${r.tool_count} tools` : r.needs_auth || r.needs_oauth ? 'sign in in your browser, then reconnect in Settings → MCP' : r.error || 'saved, not connected';
+      rows.push({ text: `${mark} ${s.name} (${note})`, authUrl: r.auth_url || '' });
     } catch (e) {
-      results.push(`✗ ${s.name} — ${e.message}`);
+      rows.push({ text: `✗ ${s.name} — ${e.message}`, authUrl: '' });
     }
   }
-  body.innerHTML = `<pre class="vc-mcp-result">${results.map(esc).join('\n')}</pre>
-    <p class="vc-mcp-tip">New tools are available to the agent from your next message. Manage servers in Settings → MCP.</p>
-    <div class="vc-mcp-actions"><button type="button" class="confirm-btn confirm-btn-secondary vc-mcp-more">Add another</button><button type="button" class="confirm-btn confirm-btn-primary vc-mcp-done">Done</button></div>`;
+  const list = document.createElement('div');
+  list.className = 'vc-mcp-result';
+  for (const row of rows) {
+    const line = document.createElement('div');
+    line.className = 'vc-mcp-result-row';
+    const span = document.createElement('span');
+    span.textContent = row.text;
+    line.append(span);
+    if (row.authUrl) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'vc-mcp-auth-btn';
+      btn.textContent = 'Sign in ↗';
+      btn.addEventListener('click', () => openExternal(row.authUrl));
+      line.append(btn);
+    }
+    list.append(line);
+  }
+  body.replaceChildren(list);
+  body.insertAdjacentHTML('beforeend', `<p class="vc-mcp-tip">New tools are available to the agent from your next message. Manage servers in Settings → MCP.</p>
+    <div class="vc-mcp-actions"><button type="button" class="confirm-btn confirm-btn-secondary vc-mcp-more">Add another</button><button type="button" class="confirm-btn confirm-btn-primary vc-mcp-done">Done</button></div>`);
   body.querySelector('.vc-mcp-more').addEventListener('click', renderHome);
   body.querySelector('.vc-mcp-done').addEventListener('click', close);
 }
@@ -218,6 +278,55 @@ async function setAllowAll(on, { save = true } = {}) {
   toast(on ? 'Tools run without asking' : 'Tools ask before running');
 }
 
+// Detect pasted mcpServers JSON directly in the chat box and offer one-click install.
+function wireComposerMcpDetect() {
+  const input = document.getElementById('message');
+  const bar = input?.closest('.chat-input-bar');
+  if (!input || !bar) return;
+  let banner = null;
+  let detected = [];
+  let timer = null;
+
+  const hide = () => {
+    detected = [];
+    if (banner) banner.hidden = true;
+  };
+
+  const scan = () => {
+    const val = input.value || '';
+    if (!/"mcpServers"\s*:|"servers"\s*:/.test(val)) { hide(); return; }
+    try {
+      const parsed = parseConfig(val);
+      if (!parsed.length) { hide(); return; }
+      detected = parsed;
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.className = 'vc-mcp-banner';
+        banner.innerHTML = '<span class="vc-mcp-banner-text"></span><button type="button" class="vc-mcp-banner-btn">Install MCP servers</button>';
+        banner.querySelector('.vc-mcp-banner-btn').addEventListener('click', () => {
+          const list = detected.slice();
+          input.value = '';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          hide();
+          runAdd(list);
+        });
+        bar.prepend(banner);
+      }
+      const names = parsed.map((s) => s.name).join(', ');
+      banner.querySelector('.vc-mcp-banner-text').textContent =
+        `${parsed.length} MCP server${parsed.length === 1 ? '' : 's'} detected (${names})`;
+      banner.hidden = false;
+    } catch {
+      hide();
+    }
+  };
+
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(scan, 150);
+  });
+}
+
 function wireMenu() {
   document.getElementById('overflow-mcp-btn')?.addEventListener('click', () => {
     document.getElementById('overflow-menu')?.classList.add('hidden');
@@ -230,6 +339,7 @@ function wireMenu() {
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => setAllowAll(!!d?.value, { save: false }))
     .catch(() => {});
+  wireComposerMcpDetect();
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireMenu);
