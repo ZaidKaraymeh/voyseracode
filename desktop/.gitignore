@@ -6,3 +6,4 @@ package-lock.json
 # The root ignores *.png; the bundle needs these.
 !src-tauri/icons/*.png
 !icon-source.png
+!ui/*.png

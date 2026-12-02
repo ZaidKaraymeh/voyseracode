@@ -1,0 +1,2 @@
+# The root ignores *.png; the VoyseraCode logo files ship with the app.
+!*.png

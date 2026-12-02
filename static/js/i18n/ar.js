@@ -106,7 +106,7 @@ export const AR = {
   'Newest': 'الأحدث',
   'Oldest': 'الأقدم',
   'Newest First': 'الأحدث أولًا',
-  'A voyage begins.': 'لنبدأ.',
+  'Arabic-first AI on your computer.': 'ذكاء اصطناعي بالعربية أولًا على جهازك.',
   'Plan mode': 'وضع التخطيط',
   'Turn off plan mode': 'إيقاف وضع التخطيط',
   'Incognito Mode': 'وضع التصفح الخفي',

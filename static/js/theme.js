@@ -9,6 +9,17 @@ import { makeWindowDraggable } from './windowDrag.js';
 import { snapModalToZone } from './tileManager.js?v=20260910responsivebounds1';
 
 export const THEMES = {
+  // VoyseraCode: the Voysera palette (ink, paper, cyan). See static/css/vc-brand.css.
+  voysera:    { bg:'#0b0c10', fg:'#e6eaef', panel:'#14161c', border:'#262a33', red:'#9defff',
+                advanced: { sendBtnBg: '#9defff', sendBtnHover: '#c6f6ff', userBubbleBg: '#1b1e26',
+                            aiBubbleBg: '#0b0c10', bubbleBorder: '#262a33', inputBg: '#14161c',
+                            inputBorder: '#2c313b', sidebarBg: '#0f1115', brandColor: '#9defff',
+                            brandMixTo: '#ffffff', toggleActive: '#9defff', accentPrimary: '#9defff' } },
+  'voysera-light': { bg:'#ffffff', fg:'#111318', panel:'#f3f5f6', border:'#e3e7ea', red:'#0a89a3',
+                advanced: { sendBtnBg: '#0b0c10', sendBtnHover: '#22252e', userBubbleBg: '#f3f5f6',
+                            aiBubbleBg: '#ffffff', bubbleBorder: '#e3e7ea', inputBg: '#ffffff',
+                            inputBorder: '#d9dee2', sidebarBg: '#f7f8f9', brandColor: '#0b0c10',
+                            brandMixTo: '#0b0c10', toggleActive: '#0a89a3', accentPrimary: '#0a89a3' } },
   dark:       { bg:'#282c34', fg:'#9cdef2', panel:'#111111', border:'#355a66', red:'#e06c75' },
   light:      { bg:'#f3f5f7', fg:'#26313a', panel:'#ffffff', border:'#cbd3da', red:'#b34d5c' },
   midnight:   { bg:'#0d1117', fg:'#c9d1d9', panel:'#161b22', border:'#30363d', red:'#f85149' },
@@ -34,18 +45,19 @@ export const THEMES = {
   yoyo:       { bg:'#211f23', fg:'#dfdbd7', panel:'#141415', border:'#3e5146', red:'#e09d6c' },
 };
 
-const DEFAULT_THEME = 'dark';
-const THEME_DISPLAY_NAMES = { ocean: 'starfield' };
+const DEFAULT_THEME = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'voysera' : 'voysera-light';
+const THEME_DISPLAY_NAMES = { ocean: 'starfield', voysera: 'Voysera Dark', 'voysera-light': 'Voysera Light' };
 const LS_KEY = 'odysseus-theme';
 const CUSTOM_THEMES_KEY = 'odysseus-custom-themes';
 
 const FONT_MAP = {
+  voysera: "'IBM Plex Sans Arabic', system-ui, 'Segoe UI', sans-serif",
   mono: "'Fira Code', monospace",
   sans: "system-ui, -apple-system, 'Segoe UI', sans-serif",
   serif: "Georgia, 'Times New Roman', serif",
   opendyslexic: "'OpenDyslexic', sans-serif",
 };
-const DEFAULT_FONT = 'mono';
+const DEFAULT_FONT = 'voysera';
 
 // Compatibility for persisted themes that selected the omitted custom face.
 function normalizeFont(font) {
@@ -56,6 +68,8 @@ const MAX_CUSTOM_THEMES = 8;
 
 // Default background patterns for built-in themes
 const THEME_DEFAULT_PATTERN = {
+  voysera:    'none',
+  'voysera-light': 'none',
   dark:       'none',
   light:      'dots',
   midnight:   'rain',
@@ -366,6 +380,11 @@ const _ROUTE_FAVICON_SHAPES = {
 function _updateFavicon(fg) {
   const path = (window.location.pathname || '').toLowerCase();
   const routeShape = _ROUTE_FAVICON_SHAPES[path];
+  if (!routeShape) {
+    const icon = document.querySelector("link[rel='icon']");
+    if (icon) icon.href = '/static/brand/code-mark.png';
+    return;
+  }
   let svg;
   if (routeShape) {
     svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>${routeShape.split('__C__').join(fg)}</svg>`;

@@ -61,19 +61,31 @@ async function api(path, method = 'GET') {
 
 const style = document.createElement('style');
 style.textContent = `
-#vc-chip{position:fixed;inset-inline-end:12px;bottom:12px;z-index:9000;font:500 12.5px/1.2 system-ui,"Segoe UI","IBM Plex Sans Arabic",sans-serif}
-#vc-chip button.vc-main{display:flex;align-items:center;gap:8px;border:1px solid rgba(0,0,0,.12);background:#0b0c10;color:#fff;border-radius:999px;padding:8px 14px;cursor:pointer;box-shadow:0 6px 20px -10px rgba(0,0,0,.5)}
-#vc-chip button.vc-main.vc-warn{background:#b45309}
-#vc-chip button.vc-main.vc-bad{background:#b42318}
-#vc-chip .vc-dot{width:8px;height:8px;border-radius:50%;background:#5fd6ee}
-#vc-chip .vc-menu{position:absolute;bottom:calc(100% + 8px);inset-inline-end:0;min-width:240px;background:#fff;color:#0b0c10;border:1px solid #e5e7eb;border-radius:14px;padding:6px;display:none;box-shadow:0 18px 40px -20px rgba(0,0,0,.45)}
+#vc-chip{position:fixed;inset-inline-end:14px;bottom:14px;z-index:9000;display:flex;align-items:center;gap:6px;font:500 12.5px/1.2 "IBM Plex Sans Arabic",system-ui,"Segoe UI",sans-serif}
+#vc-chip button.vc-main,#vc-chip .vc-lang{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--panel);color:var(--fg);border-radius:999px;padding:8px 14px;cursor:pointer;font:inherit;box-shadow:0 8px 24px -16px rgba(11,12,16,.5)}
+#vc-chip .vc-lang{padding:8px 12px}
+#vc-chip button.vc-main:hover,#vc-chip .vc-lang:hover{border-color:color-mix(in srgb,var(--red) 50%,var(--border))}
+#vc-chip button.vc-main.vc-warn{background:#b45309;border-color:#b45309;color:#fff}
+#vc-chip button.vc-main.vc-bad{background:#b42318;border-color:#b42318;color:#fff}
+#vc-chip .vc-dot{width:8px;height:8px;border-radius:50%;background:#9defff;box-shadow:0 0 0 3px rgba(157,239,255,.22)}
+#vc-chip .vc-menu{position:absolute;bottom:calc(100% + 8px);inset-inline-end:0;min-width:250px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:16px;padding:6px;display:none;box-shadow:0 22px 48px -24px rgba(11,12,16,.55)}
 #vc-chip.vc-open .vc-menu{display:block}
-#vc-chip .vc-menu a,#vc-chip .vc-menu button{display:block;width:100%;text-align:start;padding:9px 10px;border-radius:9px;border:0;background:none;color:inherit;text-decoration:none;cursor:pointer;font:inherit}
-#vc-chip .vc-menu a:hover,#vc-chip .vc-menu button:hover{background:#f3f4f6}
-#vc-chip{display:flex;align-items:center;gap:6px}
-#vc-chip .vc-lang{border:1px solid rgba(0,0,0,.12);background:#fff;color:#0b0c10;border-radius:999px;padding:7px 11px;cursor:pointer;font:inherit}
-#vc-chip .vc-meta{padding:8px 10px;color:#6b7280;font-size:11.5px;border-top:1px solid #f0f0f0;margin-top:4px}
+#vc-chip .vc-menu a,#vc-chip .vc-menu button{display:block;width:100%;text-align:start;padding:10px 12px;border-radius:10px;border:0;background:none;color:inherit;text-decoration:none;cursor:pointer;font:inherit;box-shadow:none}
+#vc-chip .vc-menu a:hover,#vc-chip .vc-menu button:hover{background:var(--panel)}
+#vc-chip .vc-meta{padding:8px 12px;opacity:.65;font-size:11.5px;border-top:1px solid var(--border);margin-top:4px}
 `;
+
+/** html.vc-dark when the active theme's background is dark (picks the white logo). */
+function syncDark() {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  const hex = /^#([0-9a-f]{6})$/i.exec(bg)?.[1];
+  const rgb = hex ? [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) : (bg.match(/\d+/g) || []).map(Number);
+  if (rgb.length < 3) return;
+  const luminance = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+  document.documentElement.classList.toggle('vc-dark', luminance < 0.5);
+}
+syncDark();
+new MutationObserver(syncDark).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
 
 let status = null;
 let polling = null;
