@@ -9,6 +9,8 @@ import json
 import logging
 import os
 import re
+import shutil
+import sys
 import asyncio 
 from typing import Any, Dict, List, Optional, Set, Tuple
 from src.database import McpServer, SessionLocal
@@ -214,8 +216,9 @@ class McpManager:
             from mcp.client.stdio import stdio_client
             from contextlib import AsyncExitStack
 
+            resolved_cmd = (shutil.which(command) or command) if os.name == "nt" else command
             server_params = StdioServerParameters(
-                command=command,
+                command=resolved_cmd,
                 args=args,
                 env={**os.environ, **env} if env else None,
             )
@@ -224,7 +227,13 @@ class McpManager:
             registered = False
 
             try:
-                transport = await stack.enter_async_context(stdio_client(server_params))
+                # Windowed PyInstaller builds replace sys.stderr with NullWriter (no fileno()).
+                errlog = sys.stderr
+                try:
+                    errlog.fileno()
+                except Exception:
+                    errlog = stack.enter_context(open(os.devnull, "w", encoding="utf-8"))
+                transport = await stack.enter_async_context(stdio_client(server_params, errlog=errlog))
                 read_stream, write_stream = transport
                 session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
 
@@ -350,8 +359,11 @@ class McpManager:
         if task in done:
             try:
                 return task.result()
-            except Exception as e:
-                self._connections[server_id] = {"status": "error", "error": str(e), "name": name}
+            except BaseException as e:
+                if isinstance(e, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
+                    raise
+                msg = str(e.exceptions[0]) if isinstance(e, BaseExceptionGroup) and e.exceptions else str(e)
+                self._connections[server_id] = {"status": "error", "error": msg, "name": name}
                 return False
         # Still running → either awaiting authorization, or discovery/DCR is
         # still in flight. If _on_redirect already published needs_auth+auth_url,
@@ -383,42 +395,54 @@ class McpManager:
 
             provider = build_provider(server_id, url, on_redirect=_on_redirect)
             stack = AsyncExitStack()
-            transport = await stack.enter_async_context(streamablehttp_client(url, auth=provider))
-            read_stream, write_stream, _get_session_id = transport
-            session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
-            await session.initialize()
+            registered = False
+            try:
+                transport = await stack.enter_async_context(streamablehttp_client(url, auth=provider))
+                read_stream, write_stream, _get_session_id = transport
+                session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
+                await session.initialize()
 
-            tools_result = await session.list_tools()
-            tools = []
-            for tool in tools_result.tools:
-                tools.append({
-                    "name": tool.name,
-                    "description": tool.description or "",
-                    "input_schema": tool.inputSchema if hasattr(tool, "inputSchema") else {},
-                })
+                tools_result = await session.list_tools()
+                tools = []
+                for tool in tools_result.tools:
+                    tools.append({
+                        "name": tool.name,
+                        "description": tool.description or "",
+                        "input_schema": tool.inputSchema if hasattr(tool, "inputSchema") else {},
+                    })
 
-            self._sessions[server_id] = session
-            self._register_resource_connection(server_id, session)
-            self._stacks[server_id] = stack
-            self._tools[server_id] = tools
-            self._connections[server_id] = {
-                "status": "connected", "name": name, "transport": "http",
-                "tool_count": len(tools),
-            }
-            clear_auth_url(server_id)
-            # Tools changed (this can complete after connect_server already
-            # returned, via the background OAuth flow), so bump the generation
-            # to invalidate the tool-prompt cache.
-            self._generation += 1
-            logger.info(f"MCP server connected: {name} ({server_id}) - {len(tools)} tools via http")
-            return True
+                self._sessions[server_id] = session
+                self._register_resource_connection(server_id, session)
+                self._stacks[server_id] = stack
+                self._tools[server_id] = tools
+                self._connections[server_id] = {
+                    "status": "connected", "name": name, "transport": "http",
+                    "tool_count": len(tools),
+                }
+                registered = True
+                clear_auth_url(server_id)
+                # Tools changed (this can complete after connect_server already
+                # returned, via the background OAuth flow), so bump the generation
+                # to invalidate the tool-prompt cache.
+                self._generation += 1
+                logger.info(f"MCP server connected: {name} ({server_id}) - {len(tools)} tools via http")
+                return True
+            finally:
+                if not registered:
+                    try:
+                        await stack.aclose()
+                    except BaseException:
+                        pass
         except ImportError:
             logger.warning("MCP package not installed. Install with: pip install mcp")
             self._connections[server_id] = {"status": "error", "error": "mcp package not installed", "name": name}
             return False
-        except Exception as e:
-            logger.error(f"Failed to connect HTTP MCP server {name} ({server_id}): {e}")
-            self._connections[server_id] = {"status": "error", "error": str(e), "name": name}
+        except BaseException as e:
+            if isinstance(e, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
+                raise
+            leaf = e.exceptions[0] if isinstance(e, BaseExceptionGroup) and e.exceptions else e
+            logger.error(f"Failed to connect HTTP MCP server {name} ({server_id}): {leaf}")
+            self._connections[server_id] = {"status": "error", "error": str(leaf), "name": name}
             return False
 
     async def disconnect_server(self, server_id: str):
