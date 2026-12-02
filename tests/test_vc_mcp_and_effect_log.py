@@ -120,3 +120,29 @@ def test_vc_mcp_parse_config_extracts_json_from_chat_message():
     assert [p["name"] for p in parsed] == ["Figma", "livekit-docs", "apollo", "Context7"]
     assert parsed[0]["transport"] == "http" and parsed[0]["url"] == "https://mcp.figma.com/mcp"
     assert parsed[3]["transport"] == "stdio" and parsed[3]["command"] == "npx"
+
+
+def test_mcp_add_requests_grant_manage_mcp():
+    from src.agent_runtime.authority import create_request_authority
+    for text in (
+        "add these mcp servers configure them",
+        'please set up {"mcpServers": {"x": {"url": "https://example.com/mcp"}}}',
+        "connect the GitHub MCP server",
+    ):
+        grants = {g.tool for g in create_request_authority(text, owner="admin").grants}
+        assert "manage_mcp" in grants, text
+
+
+def test_short_followups_inherit_the_previous_request():
+    from routes.chat_routes import _vc_is_followup, _vc_previous_user_text
+    for text in ("try again", "why dont u add it for me?", "do it", "go ahead please", "add them"):
+        assert _vc_is_followup(text), text
+    for text in ("Lets plan a feature where we add better user tagging", "fix the login bug in auth.py"):
+        assert not _vc_is_followup(text), text
+    history = [
+        {"role": "user", "content": "add these mcp servers"},
+        {"role": "assistant", "content": "blocked"},
+        {"role": "user", "content": "why dont u add it for me?"},
+        {"role": "assistant", "content": "blocked"},
+    ]
+    assert _vc_previous_user_text(history, "try again") == "add these mcp servers"

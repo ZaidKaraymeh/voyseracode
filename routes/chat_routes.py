@@ -105,6 +105,36 @@ from src.turn_contract import (
 
 logger = logging.getLogger(__name__)
 
+_VC_FOLLOWUP = re.compile(
+    r"^\s*(?:please\s+)?(?:try\s+(?:it\s+)?again|retry|again|do\s+it|go\s+ahead|go|continue|proceed|"
+    r"yes|yep|yeah|ok(?:ay)?|sure|why\s+(?:don'?t|dont|didn'?t|didnt|can'?t|cant)\s+(?:u|you)\b.{0,60}|"
+    r"(?:just\s+)?(?:add|install|configure|set\s+up|fix)\s+(?:it|them|that|those)(?:\s+for\s+me)?)"
+    r"(?:\s+(?:now|please|pls))?[\s.!?]*$",
+    re.I,
+)
+
+
+def _vc_is_followup(message) -> bool:
+    text = str(message or "")
+    return len(text) <= 120 and bool(_VC_FOLLOWUP.match(text))
+
+
+def _vc_previous_user_text(history, current) -> str:
+    """Latest earlier user request in this chat that is not itself a follow-up."""
+    current = str(current or "").strip()
+    for item in reversed(list(history or [])):
+        role = item.get("role") if isinstance(item, dict) else getattr(item, "role", None)
+        if role != "user":
+            continue
+        content = item.get("content") if isinstance(item, dict) else getattr(item, "content", "")
+        if isinstance(content, list):
+            content = "\n".join(p.get("text", "") for p in content if isinstance(p, dict))
+        content = str(content or "").strip()
+        if not content or content == current or _vc_is_followup(content):
+            continue
+        return content
+    return ""
+
 
 def _append_internal_chat_context(ctx, message):
     tagged = untrusted_context_message("internal tool request", message)
@@ -3575,6 +3605,23 @@ def setup_chat_routes(
                 _explicit_browser_intent or _external_discovery_intent
             ) else ()),
         )
+        # VoyseraCode: "try again" / "do it" / "why don't you add it" name no tool, so they would
+        # grant nothing and the agent reports a permission wall. A short follow-up inherits the
+        # grants of the previous user request in this chat (still capped by tool_policy).
+        if exact_tool_approval is None and _vc_is_followup(message):
+            _prev_text = _vc_previous_user_text(_turn_history, message)
+            if _prev_text:
+                from dataclasses import replace as _replace
+                _prev_authority = request_authority_for_http(
+                    request, _prev_text, owner=_user, session_id=session, workspace=workspace,
+                    history=_turn_history, policy=tool_policy,
+                    client_runtime_context=client_runtime_context,
+                    active_document=bool(active_doc),
+                )
+                _have = {g.tool for g in _request_authority.grants}
+                _extra = tuple(g for g in _prev_authority.grants if g.tool not in _have)
+                if _extra:
+                    _request_authority = _replace(_request_authority, grants=_request_authority.grants + _extra)
         # VoyseraCode: a plan needs to read the code it plans for, but intent alone ("plan how
         # to…") grants no reads. With a workspace bound, plan mode gets the read-only workspace
         # tools; every mutator stays denied by plan_mode_disabled_tools().

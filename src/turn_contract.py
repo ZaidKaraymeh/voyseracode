@@ -1999,6 +1999,14 @@ def selected_tools_for_request(message: str) -> frozenset[str] | None:
         and re.search(r"\b[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\b", text)
     ):
         return frozenset({"chat_with_model"})
+    # VoyseraCode: asking to add/configure MCP servers (or pasting an mcpServers config) is a
+    # direct request to manage them.
+    if re.search(r'"mcpServers"\s*:', text) or (
+        re.search(r"\b(?:add|install|configure|connect|set\s*up|setup|register|remove|delete|"
+                  r"reconnect|enable|disable)\b", text, re.I)
+        and re.search(r"\bmcps?\b", text, re.I)
+    ):
+        return frozenset({"manage_mcp"})
     if re.match(
         r"^\s*" + _REQUEST_PREFIX + r"(?:show|list|check|review|inspect|look\s+at)\b",
         text,
