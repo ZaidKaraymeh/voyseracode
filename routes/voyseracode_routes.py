@@ -330,6 +330,47 @@ def setup_voyseracode_routes() -> APIRouter:
             **base_out,
         }
 
+    @router.get("/prices")
+    async def prices():
+        """Model list prices and picker order for the Voysera Code group."""
+        return {
+            "currency": "USD",
+            "unit": "per 1M tokens",
+            "checked": voyseracode.PRICES_CHECKED,
+            "peak": {"tz": "Asia/Shanghai", "start": "08:00", "end": "22:00", "multiplier": 2},
+            "models": voyseracode.PRICES,
+            "order": list(voyseracode.MODEL_ORDER),
+        }
+
+    @router.get("/projects")
+    async def get_projects(request: Request):
+        """The sidebar's Projects (folders, open state, chat → folder links) for this user."""
+        owner = get_current_user(request) or ""
+        return voyseracode.load_projects().get(owner) or {}
+
+    @router.put("/projects")
+    async def put_projects(request: Request):
+        owner = get_current_user(request) or ""
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Expected an object")
+        clean = {
+            "projects": [
+                {"path": str(p.get("path", ""))[:1024], "name": str(p.get("name", ""))[:200]}
+                for p in (body.get("projects") or [])[:50]
+                if isinstance(p, dict) and p.get("path")
+            ],
+            "open": [str(p)[:1024] for p in (body.get("open") or [])[:50]],
+            "chats": {
+                str(k)[:80]: str(v)[:1024]
+                for k, v in list((body.get("chats") or {}).items())[:2000]
+            },
+        }
+        data = voyseracode.load_projects()
+        data[owner] = clean
+        voyseracode.save_projects(data)
+        return {"ok": True}
+
     @router.post("/signout")
     async def signout(request: Request):
         require_admin(request)

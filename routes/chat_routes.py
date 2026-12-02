@@ -2835,10 +2835,15 @@ def setup_chat_routes(
                 if decision not in {"approve", "approve_task", "deny"}:
                     raise HTTPException(400, "Invalid tool approval decision.")
                 if plan_mode:
-                    raise HTTPException(
-                        409,
-                        "Tool approvals cannot be consumed while plan mode is active.",
-                    )
+                    # VoyseraCode: a read-only tool approved while planning may continue;
+                    # anything that changes state still waits for plan mode to end.
+                    from src.tool_security import PLAN_MODE_READONLY_TOOLS
+                    _pending_peek = tool_approval_store.peek(tool_approval_id)
+                    if _pending_peek is None or _pending_peek.tool_name not in PLAN_MODE_READONLY_TOOLS:
+                        raise HTTPException(
+                            409,
+                            "Tool approvals cannot be consumed while plan mode is active.",
+                        )
                 exact_tool_approval = tool_approval_store.consume(
                     tool_approval_id,
                     decision=decision,

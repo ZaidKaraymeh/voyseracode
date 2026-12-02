@@ -17,7 +17,7 @@ import { AR, AR_PATTERNS } from './i18n/ar.js';
 const STORAGE_KEY = 'odysseus.lang';
 const CATALOGS = { ar: AR };
 const PATTERNS = { ar: AR_PATTERNS };
-const BRAND = { en: 'VoyseraCode', ar: 'فويسيرا كود' };
+const BRAND = { en: 'Voysera Code', ar: 'فويسيرا كود' };
 const ATTRS = ['placeholder', 'title', 'aria-label'];
 const SKIP = 'script,style,pre,code,textarea,select option,[contenteditable="true"],[data-no-i18n],.cm-editor,.CodeMirror,.monaco-editor';
 const MESSAGE_CHROME = '.msg-footer,.msg-actions,.msg-edit-bar,.msg-overflow-menu';

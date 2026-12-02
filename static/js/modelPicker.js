@@ -21,6 +21,49 @@ const RECENT_MAX = 5;
 const BROWSE_ALL_LIMIT = 12;
 // The endpoint name VoyseraCode gives its own model source (src/voyseracode.py ENDPOINT_NAME).
 const VC_SOURCE_NAME = 'VoyseraCode';
+const VC_MARK_HTML = '<img class="vc-mark vc-logo-ink" src="/static/brand/code-mark.png" alt="Voysera Code"><img class="vc-mark vc-logo-white" src="/static/brand/code-mark-white.png" alt="Voysera Code">';
+const VC_WORDMARK_HTML = '<img class="vc-wordmark vc-logo-ink" src="/static/brand/code-black.png" alt="Voysera Code"><img class="vc-wordmark vc-logo-white" src="/static/brand/code-white.png" alt="Voysera Code">';
+
+// Prices and order for the Voysera Code group, from /api/voyseracode/prices.
+let _vcPrices = null;
+function _loadVcPrices() {
+  if (_vcPrices) return Promise.resolve(_vcPrices);
+  return fetch('/api/voyseracode/prices', { credentials: 'same-origin' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => { if (d && d.models) _vcPrices = d; return _vcPrices; })
+    .catch(() => null);
+}
+_loadVcPrices();
+function _vcPeakNow() {
+  const peak = _vcPrices?.peak;
+  if (!peak) return false;
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: peak.tz, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+  return hour >= parseInt(peak.start, 10) && hour < parseInt(peak.end, 10);
+}
+function _vcMoney(n) {
+  return '$' + (n >= 0.1 ? n.toFixed(2) : n.toPrecision(2));
+}
+function _vcPriceTag(mid) {
+  const p = _vcPrices?.models?.[mid];
+  if (!p) return null;
+  const tag = document.createElement('span');
+  tag.className = 'vc-price';
+  tag.textContent = `${_vcMoney(p.input)} / ${_vcMoney(p.output)}`;
+  let title = `${_vcMoney(p.input)} input · ${_vcMoney(p.output)} output per 1M tokens`;
+  if (p.peak) {
+    const on = _vcPeakNow();
+    tag.classList.toggle('vc-price-peak', on);
+    if (on) tag.textContent += ' ×2';
+    title += ` · ×2 from ${_vcPrices.peak.start} to ${_vcPrices.peak.end} China time${on ? ' (now)' : ''}`;
+  }
+  tag.title = title;
+  return tag;
+}
+function _vcOrderIndex(mid) {
+  const order = _vcPrices?.order || [];
+  const i = order.indexOf(mid);
+  return i < 0 ? order.length : i;
+}
 
 function _loadList(key) {
   try {
@@ -518,9 +561,18 @@ function _initModelPickerDropdown() {
       // Don't show endpoint name if it matches the model name (local self-hosted)
       // or if it's already rendered under its endpoint group header
       const _epDisplay = (!inGroup && m.epName && !m.display.toLowerCase().includes(m.epName.toLowerCase().split('/').pop())) ? m.epName : '';
-      epSpan.textContent = !inGroup && m.epName === VC_SOURCE_NAME ? 'VoyseraCode quota' : _epDisplay;
-      if (!inGroup && m.epName === VC_SOURCE_NAME) epSpan.classList.add('vc-source-quota');
+      if (!inGroup && m.epName === VC_SOURCE_NAME) {
+        epSpan.innerHTML = VC_MARK_HTML;
+        epSpan.classList.add('vc-source-quota');
+        epSpan.title = 'Voysera Code quota';
+      } else {
+        epSpan.textContent = _epDisplay;
+      }
       row.appendChild(epSpan);
+      if (m.epName === VC_SOURCE_NAME) {
+        const priceTag = _vcPriceTag(m.mid);
+        if (priceTag) row.appendChild(priceTag);
+      }
 
       // Inline favorite button — toggles favorite, never picks the model.
       const favDot = document.createElement('button');
@@ -570,14 +622,20 @@ function _initModelPickerDropdown() {
         `<svg class="mp-provider-chevron${isCollapsed ? ' collapsed' : ''}" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
       const nameSpan = document.createElement('span');
       nameSpan.className = 'mp-provider-name';
-      nameSpan.textContent = _providerGroupName(provider);
-      header.appendChild(nameSpan);
       // VoyseraCode: models paid from the plan vs the person's own endpoints and keys.
       const _source = _vcSourceOf(provider);
+      if (_source === 'quota') {
+        nameSpan.innerHTML = VC_WORDMARK_HTML;
+        nameSpan.title = 'Voysera Code';
+        models = [...models].sort((a, b) => _vcOrderIndex(a.mid) - _vcOrderIndex(b.mid));
+      } else {
+        nameSpan.textContent = _providerGroupName(provider);
+      }
+      header.appendChild(nameSpan);
       if (_source) {
         const badge = document.createElement('span');
         badge.className = `vc-source-badge vc-source-${_source}`;
-        badge.textContent = _source === 'quota' ? 'VoyseraCode quota' : 'Your API key';
+        badge.textContent = _source === 'quota' ? 'Quota' : 'Your API key';
         header.appendChild(badge);
       }
       const countSpan = document.createElement('span');
@@ -1006,12 +1064,15 @@ export function updateModelPicker() {
       item.endpoint_name === VC_SOURCE_NAME && normalizeRouteUrl(item.url) === normalizeRouteUrl(endpointUrl));
   const provider = onQuota ? VC_SOURCE_NAME : (addressLabel ? detectedProvider : routeName);
   label.classList.toggle('vc-on-quota', Boolean(modelId && onQuota));
-  if (modelId && provider) displayName = `${provider} · ${displayName}`;
+  if (modelId && provider && !onQuota) displayName = `${provider} · ${displayName}`;
   // Keep route details and the full model ID available without putting raw
   // local addresses in the compact picker label.
   label.title = modelId ? [...new Set([modelId, routeName, endpointUrl].filter(Boolean))].join(' · ') : '';
   const logo = modelId ? providerLogo(modelId) : null;
-  if (logo) {
+  if (modelId && onQuota) {
+    label.innerHTML = VC_MARK_HTML + ' ';
+    label.appendChild(document.createTextNode(displayName));
+  } else if (logo) {
     label.innerHTML = '<span class="model-picker-logo">' + logo + '</span> ';
     label.appendChild(document.createTextNode(displayName));
   } else {

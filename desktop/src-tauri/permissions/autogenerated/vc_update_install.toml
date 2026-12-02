@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vc-update-install"
+description = "Enables the vc_update_install command without any pre-configured scope."
+commands.allow = ["vc_update_install"]
+
+[[permission]]
+identifier = "deny-vc-update-install"
+description = "Denies the vc_update_install command without any pre-configured scope."
+commands.deny = ["vc_update_install"]

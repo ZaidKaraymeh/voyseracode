@@ -3148,6 +3148,31 @@ export function renderAskUserCard(payload, options) {
     list.appendChild(row);
   });
 
+  // VoyseraCode: one click to stop asking, saved as the auto_approve_all preference
+  // (also in the composer's tools menu). Approves this action for the chat as well.
+  if (isToolApproval) {
+    const allowAll = document.createElement('button');
+    allowAll.type = 'button';
+    allowAll.className = 'ask-user-option vc-allow-all';
+    allowAll.innerHTML = '<span class="ask-user-option-label">Always allow all</span><span class="ask-user-option-desc">Don’t ask again on this computer (change it in the tools menu)</span>';
+    allowAll.addEventListener('click', async () => {
+      try {
+        await fetch('/api/prefs/auto_approve_all', {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ value: true }),
+        });
+        document.dispatchEvent(new CustomEvent('vc:auto-approve-changed', { detail: true }));
+      } catch (_) { /* the approval below still applies */ }
+      const options = Array.from(list.querySelectorAll('.ask-user-option:not(.vc-allow-all)'));
+      const pick = opts.findIndex((o) => String(o?.value || '').toLowerCase() === 'approve_task');
+      const fallback = opts.findIndex((o) => String(o?.value || '').toLowerCase() === 'approve');
+      (options[pick >= 0 ? pick : fallback] || options[0])?.click();
+    });
+    list.appendChild(allowAll);
+  }
+
   const other = document.createElement('div');
   other.className = 'ask-user-other';
   const otherInput = document.createElement('input');

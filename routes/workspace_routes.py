@@ -9,6 +9,10 @@ from src.tool_security import owner_is_admin_or_single_user
 # A huge directory shouldn't dump thousands of rows into the picker; the user can
 # type/paste a path to jump straight in instead.
 _MAX_BROWSE_DIRS = 500
+# Tool caches left out of the project Files pane.
+_TREE_HIDDEN = {
+    ".git", ".DS_Store", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".hypothesis",
+}
 
 
 def setup_workspace_routes():
@@ -81,6 +85,76 @@ def setup_workspace_routes():
         from src.tool_execution import vet_workspace
         resolved = vet_workspace(path)
         return {"ok": resolved is not None, "path": resolved}
+
+    def _project_path(owner: str, root: str, rel: str):
+        """Resolve `rel` inside the vetted project `root`; refuses escapes and sensitive paths."""
+        if not owner_is_admin_or_single_user(owner):
+            raise HTTPException(status_code=403, detail="Project files are admin-only")
+        from src.tool_execution import _is_denied_tool_path, _is_sensitive_path, vet_workspace
+        base = vet_workspace(root)
+        if not base:
+            raise HTTPException(status_code=400, detail="Not a usable project folder")
+        target = os.path.realpath(os.path.join(base, (rel or "").lstrip("/\\")))
+        if os.path.commonpath([os.path.normcase(base), os.path.normcase(target)]) != os.path.normcase(base):
+            raise HTTPException(status_code=400, detail="Path is outside the project")
+        if target != base and (_is_sensitive_path(target) or _is_denied_tool_path(target)):
+            raise HTTPException(status_code=403, detail="This path is protected")
+        return base, target
+
+    @router.get("/tree")
+    def tree(request: Request, root: str = Query(default=""), path: str = Query(default="")):
+        """One directory level of a project for the Files pane (folders first, .git hidden)."""
+        base, target = _project_path(get_current_user(request), root, path)
+        if not os.path.isdir(target):
+            raise HTTPException(status_code=404, detail="Folder not found")
+        from src.tool_execution import _is_sensitive_path
+        entries = []
+        try:
+            with os.scandir(target) as it:
+                for entry in it:
+                    if entry.name in _TREE_HIDDEN or _is_sensitive_path(entry.path):
+                        continue
+                    try:
+                        is_dir = entry.is_dir(follow_symlinks=False)
+                        size = 0 if is_dir else entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+                    entries.append({
+                        "name": entry.name,
+                        "path": os.path.relpath(entry.path, base).replace("\\", "/"),
+                        "dir": is_dir,
+                        "size": size,
+                    })
+        except (PermissionError, OSError):
+            entries = []
+        entries.sort(key=lambda e: (not e["dir"], e["name"].lower()))
+        return {
+            "root": base,
+            "path": os.path.relpath(target, base).replace("\\", "/") if target != base else "",
+            "entries": entries[:_MAX_BROWSE_DIRS],
+            "truncated": len(entries) > _MAX_BROWSE_DIRS,
+        }
+
+    @router.get("/file")
+    def file(request: Request, root: str = Query(default=""), path: str = Query(default="")):
+        """Text preview of a project file for the Files pane (first 512 KB; binaries are flagged)."""
+        base, target = _project_path(get_current_user(request), root, path)
+        if not os.path.isfile(target):
+            raise HTTPException(status_code=404, detail="File not found")
+        limit = 512 * 1024
+        size = os.path.getsize(target)
+        with open(target, "rb") as fh:
+            data = fh.read(limit)
+        rel = os.path.relpath(target, base).replace("\\", "/")
+        if b"\x00" in data[:8192]:
+            return {"path": rel, "size": size, "binary": True, "text": "", "truncated": False}
+        return {
+            "path": rel,
+            "size": size,
+            "binary": False,
+            "text": data.decode("utf-8", errors="replace"),
+            "truncated": size > limit,
+        }
 
     @router.get("/default")
     def default_workspace(request: Request):

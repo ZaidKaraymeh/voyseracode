@@ -82,17 +82,18 @@ def test_every_customizable_tab_pairs_its_rail_button():
     )
 
 
-def test_defaults_everything_visible_except_default_off():
+def test_defaults_show_coding_tools_and_hide_the_rest():
     m = _resolve({})
-    assert m[EMAIL] is True
+    assert m[EMAIL] is False  # Voysera Code starts with non-coding tools hidden
     assert m[TOOLS] is True
-    assert m[CAL] is True
+    assert m[CAL] is False
+    assert m[RESEARCH] is True
     assert m[NEWCHAT] is True
     assert m[RAG] is False  # rag-toggle-btn is default-off
 
 
 def test_email_off_hides_email_and_its_rail_only():
-    m = _resolve({"email-section": False})
+    m = _resolve({"email-section": False, "tool-calendar": True})
     assert m[EMAIL] is False
     assert m[CAL] is True
     assert m[TOOLS] is True
@@ -101,7 +102,7 @@ def test_email_off_hides_email_and_its_rail_only():
 def test_tool_off_hides_its_rail_launcher():
     m = _resolve({"tool-calendar": False})
     assert m[CAL] is False
-    assert m[COMPARE] is True
+    assert m[RESEARCH] is True
 
 
 def test_library_off_hides_archive_rail():
@@ -111,7 +112,7 @@ def test_library_off_hides_archive_rail():
 
 
 def test_tools_off_hides_every_tool_rail_but_not_email():
-    m = _resolve({"tools-section": False})
+    m = _resolve({"tools-section": False, "email-section": True})
     assert m[TOOLS] is False
     for sel in (CAL, COMPARE, LIB, RESEARCH):
         assert m[sel] is False, sel
@@ -125,7 +126,7 @@ def test_tools_off_overrides_per_tool_on():
 
 
 def test_tools_on_with_tool_off_hides_only_that_tool():
-    m = _resolve({"tools-section": True, "tool-research": False})
+    m = _resolve({"tools-section": True, "tool-research": False, "tool-calendar": True})
     assert m[RESEARCH] is False
     assert m[CAL] is True
 

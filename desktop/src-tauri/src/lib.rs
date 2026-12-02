@@ -7,7 +7,8 @@
 //! `voyseracode://auth/callback?code=…&state=…` links (desktop sign-in approved on
 //! the account site) are handed to the backend's `/api/voyseracode/callback`.
 //! The backend is stopped when the app exits. Updates come from the signed
-//! updater feed on dl.code.voysera.si.
+//! updater feed on dl.code.voysera.si: the page checks with `vc_update_check`
+//! and installs on request with `vc_update_install` (static/js/vc-update.js).
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -16,7 +17,7 @@ use std::process::{Child, Command};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager, RunEvent, Url};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Url};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_updater::UpdaterExt;
 
@@ -27,7 +28,14 @@ struct Backend {
     port: u16,
 }
 
+/// The same port every launch keeps the page origin stable, so the webview's local
+/// storage (open project, theme, layout) survives restarts and updates.
+const PREFERRED_PORT: u16 = 17311;
+
 fn free_port() -> u16 {
+    if TcpListener::bind(("127.0.0.1", PREFERRED_PORT)).is_ok() {
+        return PREFERRED_PORT;
+    }
     TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
@@ -138,14 +146,56 @@ fn start_backend(app: &AppHandle) -> std::io::Result<Backend> {
     })
 }
 
-fn check_updates(app: AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        let Ok(updater) = app.updater() else { return };
-        if let Ok(Some(update)) = updater.check().await {
-            // Downloaded in the background; installed on the next start.
-            let _ = update.download_and_install(|_, _| {}, || {}).await;
-        }
+/// The update found by `vc_update_check`, installed only when the person clicks the sidebar pill.
+#[derive(Default)]
+struct PendingUpdate(Mutex<Option<tauri_plugin_updater::Update>>);
+
+#[derive(serde::Serialize)]
+struct UpdateInfo {
+    version: String,
+    current: String,
+    notes: Option<String>,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct UpdateProgress {
+    downloaded: u64,
+    total: Option<u64>,
+}
+
+#[tauri::command]
+async fn vc_update_check(app: AppHandle, pending: tauri::State<'_, PendingUpdate>) -> Result<Option<UpdateInfo>, String> {
+    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+    let info = update.as_ref().map(|u| UpdateInfo {
+        version: u.version.clone(),
+        current: u.current_version.clone(),
+        notes: u.body.clone(),
     });
+    *pending.0.lock().unwrap() = update;
+    Ok(info)
+}
+
+/// Downloads (emitting `vc-update-progress`), installs, then restarts into the new version.
+#[tauri::command]
+async fn vc_update_install(app: AppHandle, pending: tauri::State<'_, PendingUpdate>) -> Result<(), String> {
+    let update = pending.0.lock().unwrap().take().ok_or("No update is ready")?;
+    let mut downloaded: u64 = 0;
+    let emitter = app.clone();
+    update
+        .download_and_install(
+            move |chunk, total| {
+                downloaded += chunk as u64;
+                let _ = emitter.emit("vc-update-progress", UpdateProgress { downloaded, total });
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(mut child) = app.state::<Backend>().child.lock().unwrap().take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    app.restart();
 }
 
 pub fn run() {
@@ -175,9 +225,10 @@ pub fn run() {
                     handle_link(&handle, url.as_str());
                 }
             });
-            check_updates(app.handle().clone());
             Ok(())
         })
+        .manage(PendingUpdate::default())
+        .invoke_handler(tauri::generate_handler![vc_update_check, vc_update_install])
         .build(tauri::generate_context!())
         .expect("error while building VoyseraCode");
 

@@ -18,17 +18,46 @@ const ICON_PLUS =
 const ICON_CHEVRON =
   '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>';
 
-const read = (key, fallback) => {
-  try {
-    const v = JSON.parse(localStorage.getItem(key) || 'null');
-    return v ?? fallback;
-  } catch {
-    return fallback;
-  }
-};
+// Kept on disk by the server (/api/voyseracode/projects) so projects and their chats survive
+// restarts and updates; this is the in-memory copy, saved back shortly after each change.
+const store = { [PROJECTS_KEY]: [], [CHATS_KEY]: {}, [OPEN_KEY]: [] };
+let saveTimer = null;
+
+const read = (key, fallback) => store[key] ?? fallback;
 const write = (key, value) => {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full */ }
+  store[key] = value;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    fetch('/api/voyseracode/projects', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projects: store[PROJECTS_KEY], chats: store[CHATS_KEY], open: store[OPEN_KEY] }),
+    }).catch(() => {});
+  }, 400);
 };
+
+async function loadStore() {
+  let data = {};
+  try {
+    const r = await fetch('/api/voyseracode/projects', { credentials: 'same-origin' });
+    if (r.ok) data = await r.json();
+  } catch { /* offline: start empty */ }
+  store[PROJECTS_KEY] = Array.isArray(data.projects) ? data.projects : [];
+  store[CHATS_KEY] = data.chats && typeof data.chats === 'object' ? data.chats : {};
+  store[OPEN_KEY] = Array.isArray(data.open) ? data.open : [];
+  // One-time move of projects saved by earlier builds in browser storage.
+  if (!store[PROJECTS_KEY].length) {
+    try {
+      const legacy = JSON.parse(localStorage.getItem(PROJECTS_KEY) || '[]');
+      if (Array.isArray(legacy) && legacy.length) {
+        store[CHATS_KEY] = JSON.parse(localStorage.getItem(CHATS_KEY) || '{}') || {};
+        store[OPEN_KEY] = JSON.parse(localStorage.getItem(OPEN_KEY) || '[]') || [];
+        write(PROJECTS_KEY, legacy);
+      }
+    } catch { /* nothing to migrate */ }
+  }
+}
 const baseName = (p) => {
   const parts = String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/);
   return parts[parts.length - 1] || p;
@@ -158,6 +187,7 @@ function render() {
       c.className = 'list-item vc-project-chat';
       c.classList.toggle('active', sid === activeSid);
       c.textContent = title || 'New chat';
+      c.dir = 'auto';
       c.title = title;
       c.addEventListener('click', () => openChat(p.path, sid));
       list.append(c);
@@ -199,6 +229,7 @@ function tick() {
 }
 
 async function init() {
+  await loadStore();
   try {
     const r = await fetch('/api/workspace/default', { credentials: 'same-origin' });
     if (r.ok) defaultWorkspace = (await r.json()).path || '';

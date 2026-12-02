@@ -274,3 +274,27 @@ def test_builtin_source_becomes_the_voyseracode_endpoint(db, settings_store, sta
     assert status["signed_in"] is True and status["builtin"] is True
     assert status["base_url"] == "https://noryva.ai/api/v1"
     assert client.post("/api/voyseracode/signout").status_code == 400
+
+
+def test_projects_are_kept_on_disk_per_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(voyseracode, "PROJECTS_FILE", str(tmp_path / "projects.json"))
+    client = _client(monkeypatch)
+    assert client.get("/api/voyseracode/projects").json() == {}
+    body = {
+        "projects": [{"path": "C:/work/app", "name": "app"}, {"name": "no path"}],
+        "open": ["C:/work/app"],
+        "chats": {"s1": "C:/work/app"},
+    }
+    assert client.put("/api/voyseracode/projects", json=body).json() == {"ok": True}
+    saved = client.get("/api/voyseracode/projects").json()
+    assert saved["projects"] == [{"path": "C:/work/app", "name": "app"}]
+    assert saved["open"] == ["C:/work/app"] and saved["chats"] == {"s1": "C:/work/app"}
+    assert set(json.loads((tmp_path / "projects.json").read_text())) == {"admin"}
+
+
+def test_prices_cover_the_picker_order(monkeypatch):
+    data = _client(monkeypatch).get("/api/voyseracode/prices").json()
+    assert data["currency"] == "USD" and data["peak"]["multiplier"] == 2
+    assert all(mid in data["models"] for mid in data["order"])
+    assert data["models"]["deepseek-v4-pro-0813"]["peak"] is True
+    assert data["order"][0] == "kimi-k3.1-pro"

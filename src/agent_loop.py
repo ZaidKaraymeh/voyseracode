@@ -21210,6 +21210,21 @@ async def stream_agent_loop(
         ),
         delegated_credential=bool(delegated_credential),
     )
+    # VoyseraCode: "Always allow all" (a person at the app, never an API token) skips the
+    # approval prompt; plan mode's read-only tools never stop for one. Workspace
+    # confinement, sensitive-path blocks and the tool policy still apply.
+    if not delegated_credential:
+        try:
+            from routes.prefs_routes import _load_for_user as _vc_load_prefs
+            if (_vc_load_prefs(owner) or {}).get("auto_approve_all"):
+                run_security.approval_gate_bypassed = True
+        except Exception:
+            pass
+        if plan_mode:
+            from src.tool_security import PLAN_MODE_READONLY_TOOLS
+            run_security.unattended_tools = frozenset(run_security.unattended_tools) | frozenset(
+                PLAN_MODE_READONLY_TOOLS
+            )
     _has_tui_host_bridge = _tui_host_bridge_is_usable(client_runtime_context)
     if (
         _has_tui_host_bridge
@@ -33353,6 +33368,16 @@ async def stream_agent_loop(
                     "Tool blocked before approval by current policy: %s",
                     block.tool_type,
                 )
+            elif block.tool_type == "web_fetch" and "file://" in str(block.content or "").lower():
+                # VoyseraCode: local files are read with read_file, never fetched as a URL
+                # (which would also raise a network approval prompt for a local read).
+                desc = "web_fetch: BLOCKED"
+                result = {
+                    "error": "web_fetch cannot open file:// URLs. Use read_file with the path instead.",
+                    "exit_code": 1,
+                    "blocked": True,
+                    "policy": "local_file_url",
+                }
             elif not security_decision.allowed:
                 approval_document = (
                     active_document

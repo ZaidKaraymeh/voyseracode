@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vc-update-check"
+description = "Enables the vc_update_check command without any pre-configured scope."
+commands.allow = ["vc_update_check"]
+
+[[permission]]
+identifier = "deny-vc-update-check"
+description = "Denies the vc_update_check command without any pre-configured scope."
+commands.deny = ["vc_update_check"]

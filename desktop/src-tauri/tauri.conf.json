@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "VoyseraCode",
+  "productName": "Voysera Code",
   "version": "0.1.0",
   "identifier": "si.voysera.code",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "VoyseraCode",
+        "title": "Voysera Code",
         "url": "index.html",
         "width": 1320,
         "height": 860,
@@ -32,7 +32,7 @@
     "copyright": "VoyseraCode by Voysera W.L.L., based on Odysseus (AGPL-3.0-or-later)",
     "category": "Productivity",
     "shortDescription": "Arabic-first AI on your computer",
-    "longDescription": "VoyseraCode: chat, agents, MCP tools, research and documents with DeepSeek and Qwen built in. Your chats and files stay on your computer.",
+    "longDescription": "Voysera Code: chat, agents, MCP tools, research and documents with DeepSeek and Qwen built in. Your chats and files stay on your computer.",
     "license": "AGPL-3.0-or-later",
     "licenseFile": "../../LICENSE",
     "homepage": "https://code.voysera.si",

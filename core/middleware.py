@@ -146,7 +146,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                 "img-src 'self' data: blob: https:; "
                 "media-src 'self' blob:; "
                 "connect-src 'self'; "
-                "frame-src 'self'; "
+                # Voysera Code's built-in browser pane previews local dev servers and web pages.
+                "frame-src 'self' http://localhost:* http://127.0.0.1:* https:; "
                 "frame-ancestors 'none'"
             )
         return response

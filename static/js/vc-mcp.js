@@ -201,11 +201,35 @@ export function openMcpGallery() {
 
 window.__vcOpenMcpGallery = openMcpGallery;
 
+// "Always allow all": the auto_approve_all preference read by the agent loop.
+async function setAllowAll(on, { save = true } = {}) {
+  const btn = document.getElementById('overflow-allow-all-btn');
+  if (btn) {
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+  if (!save) return;
+  await fetch('/api/prefs/auto_approve_all', {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value: on }),
+  }).catch(() => {});
+  toast(on ? 'Tools run without asking' : 'Tools ask before running');
+}
+
 function wireMenu() {
   document.getElementById('overflow-mcp-btn')?.addEventListener('click', () => {
     document.getElementById('overflow-menu')?.classList.add('hidden');
     openMcpGallery();
   });
+  const allowBtn = document.getElementById('overflow-allow-all-btn');
+  allowBtn?.addEventListener('click', () => setAllowAll(allowBtn.getAttribute('aria-pressed') !== 'true'));
+  document.addEventListener('vc:auto-approve-changed', (e) => setAllowAll(!!e.detail, { save: false }));
+  fetch('/api/prefs/auto_approve_all', { credentials: 'same-origin' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => setAllowAll(!!d?.value, { save: false }))
+    .catch(() => {});
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireMenu);

@@ -47,7 +47,13 @@ export const UI_VIS_MAP = {
 };
 
 // Keys hidden by default on first run (no localStorage yet).
-export const UI_VIS_DEFAULT_OFF = new Set(['rag-toggle-btn', 'text-emojis', 'chat-fullwidth']);
+// Voysera Code is for coding: non-coding tools start hidden (Settings > Interface turns them back on).
+// The theme switch lives in the sidebar footer (static/js/voyseracode.js).
+export const UI_VIS_DEFAULT_OFF = new Set([
+  'rag-toggle-btn', 'text-emojis', 'chat-fullwidth',
+  'email-section', 'tool-calendar', 'tool-compare', 'tool-cookbook', 'tool-gallery',
+  'tool-library', 'tool-notes', 'tool-tasks', 'tool-theme',
+]);
 
 /**
  * Resolve every UI_VIS_MAP selector to visible (true) or hidden (false) for the

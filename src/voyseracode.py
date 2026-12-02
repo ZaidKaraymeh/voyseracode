@@ -115,6 +115,43 @@ def builtin_config() -> Optional[Dict[str, str]]:
     return {"key": key, "base": (base or BUILTIN_DEFAULT_BASE).rstrip("/")}
 
 
+# List prices in USD per 1M tokens (input, output, cached input), from noryva.ai/models on
+# 2026-12-02. Shown in the model picker; "peak" models cost double 08:00-22:00 China time.
+PRICES_CHECKED = "2026-12-02"
+PRICES: Dict[str, Dict] = {
+    "kimi-k3.1-pro": {"input": 2.65, "output": 13.86, "cached_input": 0.265},
+    "kimi-k3.1-pro-highspeed": {"input": 5.30, "output": 27.72, "cached_input": 0.265},
+    "kimi-k3": {"input": 3.98, "output": 19.90, "cached_input": 0.398},
+    "deepseek-v4-pro-0813": {"input": 0.462, "output": 1.39, "cached_input": 0.0465, "peak": True},
+    "deepseek-v4.1-flash": {"input": 0.0906, "output": 0.362, "cached_input": 0.00181, "peak": True},
+    "deepseek-v4.1-flash-1017": {"input": 0.0793, "output": 0.317, "cached_input": 0.00159, "peak": True},
+    "deepseek-v4-flash-0731": {"input": 0.17, "output": 0.509, "cached_input": 0.00566, "peak": True},
+    "glm-5.3": {"input": 1.25, "output": 3.94, "cached_input": 0.233},
+    "glm-5-3-260814": {"input": 1.37, "output": 4.79, "cached_input": 0.427},
+    "glm-5.3-prime": {"input": 1.64, "output": 5.75, "cached_input": 0.411},
+    "glm-5.3-flashx": {"input": 0.422, "output": 1.43, "cached_input": 0.0856},
+    "glm-5-3-flash-260828": {"input": 0.154, "output": 0.538, "cached_input": 0.0442},
+    "glm-5-2-260617": {"input": 0.684, "output": 2.39, "cached_input": 0.171},
+    "qwen3.8-max": {"input": 2.04, "output": 6.11, "cached_input": 0.254},
+    "qwen3.8-flash": {"input": 0.14, "output": 0.472, "cached_input": 0.0173},
+    "hy4": {"input": 0.34, "output": 1.02, "cached_input": 0.017},
+    "hy4-preview": {"input": 0.815, "output": 2.45, "cached_input": 0.856},
+    "doubao-seed-2-1-turbo-260628": {"input": 0.513, "output": 2.56, "cached_input": 0.103},
+}
+# Picker order: strongest coding models first, then fast and other models.
+MODEL_ORDER = (
+    "kimi-k3.1-pro",
+    "deepseek-v4-pro-0813",
+    "glm-5.3",
+    "deepseek-v4.1-flash-1017",
+    "qwen3.8-max",
+    "deepseek-v4.1-flash",
+    "glm-5.3-flashx",
+    "qwen3.8-flash",
+    "hy4",
+)
+
+
 def chat_model_ids(models: List[Dict]) -> List[str]:
     """Text models from a /models listing (the gateway marks kind; Noryva doesn't)."""
     out = []
@@ -221,6 +258,25 @@ def save_state(state: Dict) -> None:
     from core.atomic_io import atomic_write_json
 
     atomic_write_json(STATE_FILE, state)
+
+
+PROJECTS_FILE = os.path.join(DATA_DIR, "voyseracode-projects.json")
+
+
+def load_projects() -> Dict:
+    """Sidebar projects per user, kept on disk so they survive updates."""
+    try:
+        with open(PROJECTS_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_projects(data: Dict) -> None:
+    from core.atomic_io import atomic_write_json
+
+    atomic_write_json(PROJECTS_FILE, data)
 
 
 def clear_state() -> None:
