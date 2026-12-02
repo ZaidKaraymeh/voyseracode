@@ -1547,6 +1547,11 @@ async function _cmdModel(args, ctx) {
 }
 
 async function _cmdMcp(args, ctx) {
+  // VoyseraCode: `/mcp add` opens the MCP gallery (static/js/vc-mcp.js).
+  if ((args[0] || '').toLowerCase() === 'add' && window.__vcOpenMcpGallery) {
+    window.__vcOpenMcpGallery();
+    return true;
+  }
   const res = await fetch(`${API_BASE}/api/mcp/servers`, { credentials: 'same-origin' });
   if (!res.ok) {
     slashReply('MCP status is unavailable for this user.');
@@ -6063,9 +6068,9 @@ const COMMANDS = {
   mcp: {
     alias: [],
     category: 'Tools',
-    help: 'Show MCP server status',
+    help: 'Show MCP server status, or add one',
     handler: _cmdMcp,
-    usage: '/mcp'
+    usage: '/mcp [add]'
   },
   model: {
     alias: [],

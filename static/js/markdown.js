@@ -494,7 +494,11 @@ function normalizePlainThinking(text) {
     }
   }
 
-  if (/^\s*(?:thinking(?:\s+process)?\s*:|the user |user wants|we need |let me (?:think|look|see|check|read|review|analyze|parse|figure|draft|write)|i need to |i should |i will |i'll |i am going )/i.test(trimmed)) {
+  // VoyseraCode: no longer turn a whole reply into hidden thinking because it opens with
+  // "I'll…" / "Let me look…": the models it ships send reasoning separately, and agent
+  // answers (plans especially) often start that way. Only an explicit "Thinking:" label
+  // still hides everything.
+  if (/^\s*thinking(?:\s+process)?\s*:/i.test(trimmed)) {
     const thinkBlock = withoutPrefix.trim();
     if (thinkBlock) return `<think>${thinkBlock}</think>`;
   }

@@ -3570,6 +3570,17 @@ def setup_chat_routes(
                 _explicit_browser_intent or _external_discovery_intent
             ) else ()),
         )
+        # VoyseraCode: a plan needs to read the code it plans for, but intent alone ("plan how
+        # to…") grants no reads. With a workspace bound, plan mode gets the read-only workspace
+        # tools; every mutator stays denied by plan_mode_disabled_tools().
+        if plan_mode and workspace:
+            from dataclasses import replace as _replace
+            from src.agent_runtime.authority import OperationGrant
+            from src.turn_contract import canonical_tool as _canonical
+            _granted = {g.tool for g in _request_authority.grants}
+            _request_authority = _replace(_request_authority, grants=_request_authority.grants + tuple(
+                OperationGrant(_canonical(t)) for t in ("read_file", "grep", "glob", "ls", "get_workspace")
+                if _canonical(t) not in _granted))
         if exact_tool_approval is not None:
             from src.agent_runtime.authority import RequestAuthority
             _request_authority = (

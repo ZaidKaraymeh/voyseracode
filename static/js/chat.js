@@ -5456,9 +5456,13 @@ import { invalidateSettings } from './appConfig.js';
           // Check if there's thinking content worth showing
           const _thinkingOnly = markdownModule.extractThinkingBlocks(_streamDisplayText(roundText));
           if (_thinkingOnly.thinkingBlocks?.length && !_thinkingOnly.content) {
-            // Show thinking in a collapsed section even if no visible reply text
+            // VoyseraCode: some providers stream the whole final answer as reasoning. With no
+            // visible reply, show that text as the answer rather than a collapsed thinking box.
             const _body4c = roundHolder.querySelector('.body');
-            if (_body4c) _body4c.innerHTML = markdownModule.processWithThinking(_streamDisplayText(roundText));
+            const _asAnswer = _thinkingOnly.thinkingBlocks
+              .map((b) => (typeof b === 'string' ? b : b?.content || b?.text || ''))
+              .join('\n\n').trim();
+            if (_body4c) _body4c.innerHTML = markdownModule.processWithThinking(_asAnswer || _streamDisplayText(roundText));
           } else {
             roundHolder.style.display = 'none';
             // Thread above expected a bubble below — remove has-bottom since bubble is hidden

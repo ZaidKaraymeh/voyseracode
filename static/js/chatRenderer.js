@@ -3362,7 +3362,13 @@ export function addMessage(role, content, modelName, metadata) {
           if (isLastTextRound && metadata?.rag_sources?.length) {
             agentFindingsSuffix += buildRagSourcesBox(metadata.rag_sources);
           }
-          body.innerHTML = agentSourcesPrefix + markdownModule.processWithThinking(markdownModule.squashOutsideCode(txt)) + agentFindingsSuffix;
+          // VoyseraCode: a final round that is all reasoning is the answer (see chat.js).
+          let roundTxt = txt;
+          if (isLastTextRound) {
+            const ex = markdownModule.extractThinkingBlocks(txt);
+            if (ex.thinkingBlocks?.length && !String(ex.content || '').trim()) roundTxt = ex.thinkingBlocks.join('\n\n');
+          }
+          body.innerHTML = agentSourcesPrefix + markdownModule.processWithThinking(markdownModule.squashOutsideCode(roundTxt)) + agentFindingsSuffix;
           wrap.appendChild(body);
           wrap.dataset.raw = txt;
           if (metadata?._db_id) wrap.dataset.dbId = metadata._db_id;
@@ -3610,7 +3616,11 @@ export function addMessage(role, content, modelName, metadata) {
     // If thinking is stored in metadata (not in text), reconstruct the full display.
     // Persona/character chats suppress the thinking UI so the persona answer stays
     // in-character; the metadata remains saved for debugging/export.
-    if (role === 'assistant' && metadata?.thinking && !metadata?.character_name) {
+    // VoyseraCode: no reply text but saved reasoning means the provider streamed the answer
+    // as reasoning; show it as the answer (matches the live view in chat.js).
+    if (role === 'assistant' && metadata?.thinking && !String(text || '').trim() && !metadata?.character_name) {
+      b.innerHTML = sourcesPrefix + _renderAssistantBody(String(metadata.thinking), metadata) + findingsSuffix;
+    } else if (role === 'assistant' && metadata?.thinking && !metadata?.character_name) {
       const thinkTime = metadata.thinking_time || null;
       const thinkHtml = markdownModule.processWithThinking(
         '<think' + (thinkTime ? ` time="${thinkTime}"` : '') + '>' + metadata.thinking + '</think>\n\n' + text

@@ -45,7 +45,7 @@ export const THEMES = {
   yoyo:       { bg:'#211f23', fg:'#dfdbd7', panel:'#141415', border:'#3e5146', red:'#e09d6c' },
 };
 
-const DEFAULT_THEME = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'voysera' : 'voysera-light';
+const DEFAULT_THEME = 'voysera-light';
 const THEME_DISPLAY_NAMES = { ocean: 'starfield', voysera: 'Voysera Dark', 'voysera-light': 'Voysera Light' };
 const LS_KEY = 'odysseus-theme';
 const CUSTOM_THEMES_KEY = 'odysseus-custom-themes';

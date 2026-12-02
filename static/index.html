@@ -95,6 +95,12 @@
         document.documentElement.classList.remove('ui-scale-110', 'ui-scale-125', 'ui-scale-140');
         localStorage.removeItem('odysseus-ui-scale');
       } catch(e){}
+      // VoyseraCode: the long Tools list starts collapsed so New Chat, Projects and Chats lead.
+      try {
+        if (!localStorage.getItem('section-collapsed')) {
+          localStorage.setItem('section-collapsed', JSON.stringify({ 'tools-section': true }));
+        }
+      } catch(e){}
       // Restore the sidebar mode before first paint. Otherwise the icon rail
       // and full sidebar can both flash visible until sidebar-layout.js runs.
       try {
@@ -276,7 +282,7 @@
   <link rel="stylesheet" href="/static/css/email-calendar-notes-tasks.css?v=20260929csssplit">
   <link rel="stylesheet" href="/static/css/cookbook-research-memory-settings.css?v=20260929csssplit">
   <!-- VoyseraCode brand layer: last, so the Voysera palette, fonts and logo win. -->
-  <link rel="stylesheet" href="/static/css/vc-brand.css?v=2">
+  <link rel="stylesheet" href="/static/css/vc-brand.css?v=4">
   <link rel="modulepreload" href="/static/app.js?v=20260929csssplit">
 <link rel="modulepreload" href="/static/js/chat.js?v=20260917toolttft1">
   <link rel="modulepreload" href="/static/js/ui.js?v=20260916largetoolscroll1">
@@ -1162,6 +1168,12 @@
                 </svg>
                 <span>Prompt</span>
               </button>
+              <button type="button" class="overflow-menu-item" id="overflow-mcp-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a6 6 0 0 1-12 0V8z"/>
+                </svg>
+                <span>Add MCP server</span>
+              </button>
               <button type="button" class="overflow-menu-item" id="overflow-workspace-btn">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
@@ -1239,6 +1251,11 @@
           </button>
         </div>
         <div class="chat-input-right">
+          <!-- VoyseraCode: Plan mode (also Tab in the message box); handled in app.js initPlanToggle. -->
+          <button type="button" class="vc-plan-btn" id="plan-toggle-btn" aria-pressed="false" title="Plan mode (Tab)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg>
+            <span>Plan</span>
+          </button>
           <!-- Agent / Chat mode toggle -->
           <div class="mode-toggle">
             <button type="button" class="mode-toggle-btn active" id="mode-agent-btn" aria-pressed="true">Agent</button>
@@ -2666,6 +2683,8 @@
 <script type="module" src="/static/js/i18n.js"></script>
   <script type="module" src="/static/js/storage.js"></script>
   <script type="module" src="/static/js/voyseracode.js"></script>
+  <script type="module" src="/static/js/vc-projects.js"></script>
+  <script type="module" src="/static/js/vc-mcp.js"></script>
 <script type="module" src="/static/js/ui.js?v=20260916largetoolscroll1"></script>
 <script type="module" src="/static/js/markdown.js"></script>
 <script type="module" src="/static/js/dragSort.js"></script>
