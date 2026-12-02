@@ -107,6 +107,8 @@ export const AR = {
   'Oldest': 'الأقدم',
   'Newest First': 'الأحدث أولًا',
   'Arabic-first AI on your computer.': 'ذكاء اصطناعي بالعربية أولًا على جهازك.',
+  'VoyseraCode quota': 'رصيد فويسيرا كود',
+  'Your API key': 'مفتاحك الخاص',
   'Plan mode': 'وضع التخطيط',
   'Turn off plan mode': 'إيقاف وضع التخطيط',
   'Incognito Mode': 'وضع التصفح الخفي',

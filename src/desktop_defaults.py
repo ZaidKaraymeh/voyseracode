@@ -15,6 +15,9 @@ DESKTOP_DEFAULTS = {
     "APP_BIND": "127.0.0.1",
     "AUTH_ENABLED": "true",
     "LOCALHOST_BYPASS": "false",
+    # A desktop app works on the person's own files: agents start in their home folder
+    # (the workspace pill narrows it to one project; .ssh and similar stay blocked).
+    "ODYSSEUS_WORKSPACE_DEFAULT": os.path.expanduser("~"),
 }
 
 

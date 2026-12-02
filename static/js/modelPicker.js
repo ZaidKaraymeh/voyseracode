@@ -19,6 +19,8 @@ const RECENT_MAX = 5;
 // Catalogs at or below this size are small enough that hiding everything
 // behind search would be a regression — keep listing them in browse mode.
 const BROWSE_ALL_LIMIT = 12;
+// The endpoint name VoyseraCode gives its own model source (src/voyseracode.py ENDPOINT_NAME).
+const VC_SOURCE_NAME = 'VoyseraCode';
 
 function _loadList(key) {
   try {
@@ -422,6 +424,12 @@ function _initModelPickerDropdown() {
     }
     return _providerSlug((m && m.mid) || '');
   }
+  // 'quota' for the VoyseraCode source (routes/voyseracode_routes.py names it), 'own' for
+  // any other endpoint group, '' for provider groups that aren't an endpoint.
+  function _vcSourceOf(provider) {
+    if (!String(provider || '').startsWith('~endpoint:')) return '';
+    return _providerGroupName(provider) === VC_SOURCE_NAME ? 'quota' : 'own';
+  }
   function _providerGroupName(provider) {
     if (String(provider || '').startsWith('~endpoint:')) {
       const raw = String(provider).slice('~endpoint:'.length);
@@ -510,7 +518,8 @@ function _initModelPickerDropdown() {
       // Don't show endpoint name if it matches the model name (local self-hosted)
       // or if it's already rendered under its endpoint group header
       const _epDisplay = (!inGroup && m.epName && !m.display.toLowerCase().includes(m.epName.toLowerCase().split('/').pop())) ? m.epName : '';
-      epSpan.textContent = _epDisplay;
+      epSpan.textContent = !inGroup && m.epName === VC_SOURCE_NAME ? 'VoyseraCode quota' : _epDisplay;
+      if (!inGroup && m.epName === VC_SOURCE_NAME) epSpan.classList.add('vc-source-quota');
       row.appendChild(epSpan);
 
       // Inline favorite button — toggles favorite, never picks the model.
@@ -563,6 +572,14 @@ function _initModelPickerDropdown() {
       nameSpan.className = 'mp-provider-name';
       nameSpan.textContent = _providerGroupName(provider);
       header.appendChild(nameSpan);
+      // VoyseraCode: models paid from the plan vs the person's own endpoints and keys.
+      const _source = _vcSourceOf(provider);
+      if (_source) {
+        const badge = document.createElement('span');
+        badge.className = `vc-source-badge vc-source-${_source}`;
+        badge.textContent = _source === 'quota' ? 'VoyseraCode quota' : 'Your API key';
+        header.appendChild(badge);
+      }
       const countSpan = document.createElement('span');
       countSpan.className = 'mp-provider-count';
       countSpan.textContent = `${models.length} model${models.length === 1 ? '' : 's'}`;
@@ -615,7 +632,8 @@ function _initModelPickerDropdown() {
           groups.get(key).push(m);
         });
         const sorted = [...groups.keys()].sort((a, b) =>
-          _providerGroupName(a).localeCompare(_providerGroupName(b)));
+          (_vcSourceOf(b) === 'quota') - (_vcSourceOf(a) === 'quota')
+          || _providerGroupName(a).localeCompare(_providerGroupName(b)));
         sorted.forEach(provider => {
           _renderGroup(provider, groups.get(provider), { isSearch: true });
         });
@@ -654,7 +672,8 @@ function _initModelPickerDropdown() {
       groups.get(key).push(m);
     });
     const sorted = [...groups.keys()].sort((a, b) =>
-      _providerGroupName(a).localeCompare(_providerGroupName(b)));
+      (_vcSourceOf(b) === 'quota') - (_vcSourceOf(a) === 'quota')
+      || _providerGroupName(a).localeCompare(_providerGroupName(b)));
 
     sorted.forEach(provider => {
       _renderGroup(provider, groups.get(provider), { isSearch: false });
@@ -978,7 +997,15 @@ export function updateModelPicker() {
     const endpoint = new URL(endpointUrl);
     addressLabel = addressLabel || [endpoint.host, endpoint.hostname, endpointUrl].includes(routeName);
   } catch (_) {}
-  const provider = addressLabel ? detectedProvider : routeName;
+  // The model list loads lazily; static/js/voyseracode.js publishes the VoyseraCode base URL
+  // so the label is right before it arrives.
+  const quotaBase = normalizeRouteUrl(window.__vcQuotaBase || '');
+  const onQuota = routeName === VC_SOURCE_NAME
+    || Boolean(quotaBase && normalizeRouteUrl(endpointUrl).startsWith(quotaBase))
+    || routeItems.some(item =>
+      item.endpoint_name === VC_SOURCE_NAME && normalizeRouteUrl(item.url) === normalizeRouteUrl(endpointUrl));
+  const provider = onQuota ? VC_SOURCE_NAME : (addressLabel ? detectedProvider : routeName);
+  label.classList.toggle('vc-on-quota', Boolean(modelId && onQuota));
   if (modelId && provider) displayName = `${provider} · ${displayName}`;
   // Keep route details and the full model ID available without putting raw
   // local addresses in the compact picker label.

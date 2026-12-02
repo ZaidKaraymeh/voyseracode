@@ -21,6 +21,24 @@ if __name__ == "__main__":
     import multiprocessing
     multiprocessing.freeze_support()
 
+# A frozen build has no separate python.exe: the built-in MCP servers (src/builtin_mcp.py)
+# are started as `<this executable> <script.py>`, so run the script with the bundled
+# interpreter instead of starting the app.
+if (
+    __name__ == "__main__"
+    and getattr(sys, "frozen", False)
+    and len(sys.argv) > 1
+    and sys.argv[1].endswith(".py")
+    and os.path.isfile(sys.argv[1])
+):
+    import runpy
+
+    _script = os.path.abspath(sys.argv[1])
+    sys.argv = sys.argv[1:]
+    sys.path[:0] = [os.path.dirname(_script), getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))]
+    runpy.run_path(_script, run_name="__main__")
+    sys.exit(0)
+
 # Define a dummy NullWriter to suppress standard stream crashes (isatty etc.) in GUI mode
 class NullWriter:
     def write(self, text):

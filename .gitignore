@@ -126,3 +126,7 @@ _scratch/
 
 # VoyseraCode desktop backend build venv
 .venv-desktop/
+
+# VoyseraCode private-build model key (desktop/build-backend.ps1 -BuiltinKeyFile); never commit.
+voyseracode-builtin.json
+builtin.json

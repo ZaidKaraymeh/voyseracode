@@ -210,3 +210,67 @@ def test_status_and_sign_out(db, settings_store, state_file, monkeypatch):
     assert client.post("/api/voyseracode/signout").json() == {"ok": True}
     assert client.get("/api/voyseracode/status").json()["signed_in"] is False
     assert settings_store["default_endpoint_id"] == ""
+
+
+NORYVA_MODELS = [
+    {"id": "qwen3.8-max", "owned_by": "ali"},
+    {"id": "deepseek-v4-pro-0813", "owned_by": "ali"},
+    {"id": "qwen-image-3.0", "owned_by": "ali"},
+    {"id": "wan3.0-video", "owned_by": "ali"},
+    {"id": "audio-cleanup", "owned_by": "task plugin"},
+]
+
+
+@pytest.fixture
+def builtin(monkeypatch):
+    monkeypatch.setenv("VOYSERACODE_BUILTIN_KEY", "sk-test")
+    monkeypatch.delenv("VOYSERACODE_BUILTIN_BASE", raising=False)
+    voyseracode.builtin_config.cache_clear()
+    yield voyseracode.builtin_config()
+    voyseracode.builtin_config.cache_clear()
+
+
+def test_builtin_source_is_read_from_the_file_next_to_the_app(tmp_path, monkeypatch):
+    monkeypatch.delenv("VOYSERACODE_BUILTIN_KEY", raising=False)
+    (tmp_path / voyseracode.BUILTIN_FILE).write_text(json.dumps({"key": "sk-file"}), encoding="utf-8")
+    monkeypatch.setattr(voyseracode, "_builtin_dirs", lambda: [str(tmp_path)])
+    voyseracode.builtin_config.cache_clear()
+    try:
+        assert voyseracode.builtin_config() == {"key": "sk-file", "base": "https://noryva.ai/api/v1"}
+    finally:
+        voyseracode.builtin_config.cache_clear()
+
+
+def test_no_builtin_source_without_a_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("VOYSERACODE_BUILTIN_KEY", raising=False)
+    monkeypatch.setattr(voyseracode, "_builtin_dirs", lambda: [str(tmp_path)])
+    voyseracode.builtin_config.cache_clear()
+    try:
+        assert voyseracode.builtin_config() is None
+        assert not voyseracode.is_voyseracode_base("https://noryva.ai/api/v1")
+    finally:
+        voyseracode.builtin_config.cache_clear()
+
+
+def test_chat_models_leave_out_media_and_task_models():
+    assert voyseracode.chat_model_ids(NORYVA_MODELS) == ["qwen3.8-max", "deepseek-v4-pro-0813"]
+
+
+def test_builtin_source_becomes_the_voyseracode_endpoint(db, settings_store, state_file, builtin, monkeypatch):
+    monkeypatch.setattr(vr.voyseracode, "fetch_models", lambda base, key: NORYVA_MODELS)
+    assert voyseracode.is_voyseracode_base("https://noryva.ai/api/v1")
+    vr.provision_builtin(attempts=1, wait_s=0)
+    s = db()
+    try:
+        (ep,) = s.query(ModelEndpoint).all()
+        assert (ep.name, ep.owner, ep.api_key) == ("VoyseraCode", None, "sk-test")
+        assert json.loads(ep.cached_models) == ["qwen3.8-max", "deepseek-v4-pro-0813"]
+        assert set(json.loads(ep.hidden_models)) == {"qwen-image-3.0", "wan3.0-video", "audio-cleanup"}
+    finally:
+        s.close()
+    assert settings_store["default_model"] == "qwen3.8-max"
+    client = _client(monkeypatch)
+    status = client.get("/api/voyseracode/status").json()
+    assert status["signed_in"] is True and status["builtin"] is True
+    assert status["base_url"] == "https://noryva.ai/api/v1"
+    assert client.post("/api/voyseracode/signout").status_code == 400

@@ -18,6 +18,8 @@ const T = {
     offline: 'VoyseraCode is offline',
     inactive: 'Plan not active',
     confirmOut: 'Sign out of VoyseraCode on this computer?',
+    builtin: 'VoyseraCode quota',
+    builtinHint: 'Models in the VoyseraCode group use this build’s included quota',
     language: 'العربية',
   },
   ar: {
@@ -33,6 +35,8 @@ const T = {
     offline: 'فويسيرا كود غير متصل',
     inactive: 'الخطة غير مفعّلة',
     confirmOut: 'تسجيل الخروج من فويسيرا كود على هذا الجهاز؟',
+    builtin: 'رصيد فويسيرا كود',
+    builtinHint: 'النماذج في مجموعة فويسيرا كود تستخدم الرصيد المضمّن في هذه النسخة',
     language: 'English',
   },
 };
@@ -125,6 +129,12 @@ function render() {
     root.append(switcher);
     return;
   }
+  if (status.builtin) {
+    label.textContent = t('builtin');
+    main.title = t('builtinHint');
+    root.append(switcher);
+    return;
+  }
   const credits = typeof status.credits === 'number' ? status.credits : null;
   if (status.error === 'offline') {
     label.textContent = t('offline');
@@ -177,6 +187,13 @@ async function refresh() {
     status = await api('status');
   } catch (_) {
     status = status || { signed_in: false };
+  }
+  // Lets the model picker label models from the VoyseraCode source (static/js/modelPicker.js).
+  const base = status.signed_in ? status.base_url || '' : '';
+  if (base !== (window.__vcQuotaBase || '')) {
+    window.__vcQuotaBase = base;
+    // Same specifier as sessions.js, or the browser loads a second, uninitialised copy.
+    import('./modelPicker.js?v=20260909routeidentity1').then((m) => m.updateModelPicker?.()).catch(() => {});
   }
   render();
   return status;

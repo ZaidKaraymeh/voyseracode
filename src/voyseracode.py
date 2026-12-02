@@ -18,10 +18,13 @@ pure helpers; the HTTP orchestration lives in :mod:`routes.voyseracode_routes`.
 """
 
 import base64
+import functools
 import hashlib
 import json
 import os
+import re
 import secrets
+import sys
 from typing import Dict, List, Optional
 from urllib.parse import urlencode, urlparse
 
@@ -49,7 +52,8 @@ PURPOSES = {"default": "chat", "research": "research", "task": "task", "utility"
 
 
 def is_voyseracode_base(url: Optional[str]) -> bool:
-    """True when a base URL is the VoyseraCode gateway (or a configured override)."""
+    """True when a base URL is the VoyseraCode gateway, a configured override, or the
+    built-in model source of a private build."""
     if not url:
         return False
     try:
@@ -57,7 +61,71 @@ def is_voyseracode_base(url: Optional[str]) -> bool:
         gateway = (urlparse(GATEWAY_URL).hostname or "").lower()
     except Exception:
         return False
-    return bool(host) and (host == gateway or host.endswith(".code.voysera.si"))
+    if not host:
+        return False
+    if host == gateway or host.endswith(".code.voysera.si"):
+        return True
+    built_in = builtin_config()
+    return bool(built_in) and url.rstrip("/") == built_in["base"]
+
+
+# --- built-in model source (private builds) ----------------------------------------------
+#
+# A private build can ship its own model key instead of signing in: the installer carries
+# voyseracode-builtin.json ({"key", "base"}) next to the backend executable, written by
+# desktop/build-backend.ps1 from a file outside the repository. Customer builds have no
+# such file and use the metered gateway. Anyone holding a private installer can read the
+# key, so those builds must never be published.
+
+BUILTIN_FILE = "voyseracode-builtin.json"
+BUILTIN_DEFAULT_BASE = "https://noryva.ai/api/v1"
+# Media and task models a chat picker can't drive.
+_NON_CHAT = re.compile(
+    r"image|video|seedance|kling|veo|midjourney|niji|banana|audio|hailuo|wan\d|-evolving", re.IGNORECASE
+)
+
+
+def _builtin_dirs() -> List[str]:
+    dirs = []
+    if getattr(sys, "frozen", False):
+        dirs.append(os.path.dirname(sys.executable))
+        dirs.append(getattr(sys, "_MEIPASS", ""))
+    dirs.append(DATA_DIR)
+    return [d for d in dirs if d]
+
+
+@functools.lru_cache(maxsize=1)
+def builtin_config() -> Optional[Dict[str, str]]:
+    """{"key", "base"} for a private build's own model source, or None."""
+    key = os.environ.get("VOYSERACODE_BUILTIN_KEY", "").strip()
+    base = os.environ.get("VOYSERACODE_BUILTIN_BASE", "").strip()
+    if not key:
+        for folder in _builtin_dirs():
+            try:
+                with open(os.path.join(folder, BUILTIN_FILE), encoding="utf-8") as fh:
+                    data = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            key = str(data.get("key") or "").strip()
+            base = base or str(data.get("base") or "").strip()
+            if key:
+                break
+    if not key:
+        return None
+    return {"key": key, "base": (base or BUILTIN_DEFAULT_BASE).rstrip("/")}
+
+
+def chat_model_ids(models: List[Dict]) -> List[str]:
+    """Text models from a /models listing (the gateway marks kind; Noryva doesn't)."""
+    out = []
+    for m in models:
+        mid = str(m.get("id") or "")
+        if not mid or m.get("kind", "text") != "text":
+            continue
+        if m.get("owned_by") == "task plugin" or _NON_CHAT.search(mid):
+            continue
+        out.append(mid)
+    return out
 
 
 def voyseracode_headers(purpose: str = "chat") -> Dict[str, str]:
