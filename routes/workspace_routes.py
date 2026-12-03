@@ -35,7 +35,8 @@ def setup_workspace_routes():
         # Resolve symlinks so the reported path is canonical and the UI navigates
         # real directories (defends against symlink games in displayed paths).
         target = os.path.realpath(os.path.expanduser(path.strip() or "~"))
-        if not os.path.isdir(target):
+        missing = not os.path.isdir(target)
+        if missing:
             target = os.path.realpath(os.path.expanduser("~"))
 
         dirs = []
@@ -64,6 +65,8 @@ def setup_workspace_routes():
             "parent": parent if parent and parent != target else None,
             "dirs": dirs_sorted[:_MAX_BROWSE_DIRS],
             "truncated": truncated,
+            # The requested path didn't exist; this listing is the home-folder fallback.
+            "missing": bool(missing and path.strip()),
             # Whether this directory may be bound as a workspace (filesystem
             # roots and sensitive dirs may be browsed through but not chosen).
             "selectable": vet_workspace(target) is not None,

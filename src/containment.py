@@ -81,7 +81,15 @@ MODE_ENFORCING = "enforcing"
 MODE_REPORT_ONLY = "report_only"
 
 #: Required containment must be established before model-controlled code runs.
-CONTAINMENT_MODE = MODE_ENFORCING
+#: Voysera Code's Windows desktop app is the one exception: Windows has no namespace
+#: mechanism, so enforcing would refuse every shell command a coding app exists to run.
+#: There the user approves commands (approval gate) and the workspace picker states that
+#: shell commands are not sandboxed; each uncontained grant is still recorded and logged.
+CONTAINMENT_MODE = (
+    MODE_REPORT_ONLY
+    if IS_WINDOWS and os.environ.get("VOYSERACODE_SIDECAR") == "1"
+    else MODE_ENFORCING
+)
 
 
 # ── Dimensions ──────────────────────────────────────────────────────────────

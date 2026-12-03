@@ -349,7 +349,8 @@ def interpret_request(request_text, *, history=(), workspace=None, active_docume
             trusted_history.append({"role": "user", "content": get("content", "")})
     families = requested_capabilities(request_text, trusted_history,
         active_document=active_document, workspace=bool(workspace), image_attachment=image_attachment)
-    selected = selected_tools_for_request(request_text)
+    from src.turn_contract import vc_reconcile_selected
+    selected = vc_reconcile_selected(families, selected_tools_for_request(request_text))
     if (families <= {"unknown"} and selected is None
             and re.search(r"\b(?:lan|local\s+(?:network|ip)|tailscale|arp|ip\s+route|default\s+route|subnet|network\s+interface|neighbor\s+table|wifi|ethernet)\b", request_text, re.I)
             and re.search(r"\b(?:find|check|inspect|show|list|lookup|locate)\b", request_text, re.I)
@@ -436,11 +437,17 @@ def request_authority_for_http(request, request_text, **context):
 
 
 @contextmanager
-def bind_request_authority(authority):
+def bind_request_authority(authority, *, narrows_active=False):
+    """``narrows_active``: ``authority`` is a policy-restricted copy of the active authority
+    itself (not a delegated child), so binding it keeps that authority's own inherited flag."""
     if not isinstance(authority, RequestAuthority):
         raise TypeError("Authority must be server-owned RequestAuthority")
     parent = _ACTIVE.get()
-    authority = parent.intersect(authority) if parent is not None else authority
+    if parent is not None:
+        own_inherited = authority.inherited
+        authority = parent.intersect(authority)
+        if narrows_active:
+            authority = replace(authority, inherited=parent.inherited or own_inherited)
     token = _ACTIVE.set(authority)
     try:
         yield authority

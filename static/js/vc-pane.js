@@ -293,11 +293,40 @@ function init() {
     }
   });
   // Follow project switches made from the sidebar or the workspace pill.
+  window.addEventListener('odysseus:workspace-changed', () => {
+    if (state.open && state.tab === 'files') renderTree();
+  });
   setInterval(() => {
     if (state.open && state.tab === 'files' && (workspaceModule.getWorkspace() || '') !== root) renderTree();
   }, 1500);
   if (state.open) setOpen(true);
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-else init();
+// The approval card already asks "Allow this task to continue?"; the assistant message that
+// repeats it word for word is noise, so it collapses.
+const APPROVAL_QUESTION = 'Allow this task to continue?';
+function hideApprovalEcho(root = document) {
+  root.querySelectorAll?.('.msg-ai > .body').forEach((body) => {
+    const text = body.textContent.trim();
+    if (text === APPROVAL_QUESTION || text === 'هل تسمح بمتابعة هذه المهمة؟') body.closest('.msg-ai').classList.add('vc-approval-echo');
+  });
+}
+function watchApprovalEcho() {
+  const history = document.getElementById('chat-history');
+  if (!history) return;
+  hideApprovalEcho(history);
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; hideApprovalEcho(history); });
+  }).observe(history, { childList: true, subtree: true, characterData: true });
+}
+
+function start() {
+  init();
+  watchApprovalEcho();
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+else start();

@@ -738,6 +738,30 @@ function _initModelPickerDropdown() {
     });
   }
 
+// VoyseraCode: like Cursor, the model you last picked is the one new chats start with.
+// Admins own the global default (/api/auth/settings); everyone also gets per-user prefs.
+function _rememberAsNewChatDefault(m) {
+  const dc = { endpoint_url: m.url, model: m.mid, endpoint_id: m.endpointId || '' };
+  try {
+    window.__odysseusDefaultChat = dc;
+    localStorage.setItem('odysseus-default-chat-cache', JSON.stringify(dc));
+  } catch (_) {}
+  const quiet = (p) => p.catch(() => {});
+  const put = (key, value) => quiet(fetch(`/api/prefs/${key}`, {
+    method: 'PUT', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value }),
+  }));
+  if (dc.endpoint_id) put('default_endpoint_id', dc.endpoint_id);
+  put('default_model', dc.model);
+  if (dc.endpoint_id) {
+    quiet(fetch('/api/auth/settings', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ default_endpoint_id: dc.endpoint_id, default_model: dc.model }),
+    }));
+  }
+}
+
 async function _pick(m) {
     _defaultPendingSeq++;
     try {
@@ -765,6 +789,7 @@ async function _pick(m) {
     // Remember this pick so it surfaces under "Recent" next time the picker
     // opens — the whole point of quick-switch.
     if (m && m.mid) _pushRecent(_pickerModelKey(m) || m.mid);
+    if (m && m.mid && m.url) _rememberAsNewChatDefault(m);
 
     // Broadcast immediately so listeners (e.g. the tour) can advance without
     // waiting for the async session-create/PATCH that follows.

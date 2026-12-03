@@ -62,6 +62,7 @@ export function setWorkspace(path) {
   if (path) Storage.set(KEYS.WORKSPACE, path);
   else Storage.remove(KEYS.WORKSPACE);
   syncWorkspaceIndicator(path || '');
+  try { window.dispatchEvent(new CustomEvent('odysseus:workspace-changed', { detail: path || '' })); } catch (_) {}
 }
 
 /**
@@ -149,7 +150,16 @@ function _render(data) {
 
 async function _navigate(path) {
   try {
-    _render(await _load(path));
+    const data = await _load(path);
+    if (data.missing) {
+      // The server falls back to the home folder for a path that doesn't exist; stay put
+      // instead of silently offering the home folder as the project.
+      const pathEl = _modal?.querySelector('#workspace-cur-path');
+      if (pathEl) pathEl.value = _curPath || '';
+      if (uiModule && uiModule.showError) uiModule.showError(`Folder not found: ${path}`);
+      return;
+    }
+    _render(data);
   } catch (e) {
     if (uiModule && uiModule.showError) uiModule.showError('Could not open folder');
   }

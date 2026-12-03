@@ -4753,7 +4753,55 @@ def corrected_browser_target(message: str, history: Iterable = ()) -> dict | Non
     return None
 
 
+_VC_PERSONAL_FAMILIES = frozenset({"tasks", "notes", "calendar", "skills", "memory", "documents"})
+_VC_CODING_CONTEXT = re.compile(
+    r"\b(?:apps?|application|react|vite|vue|svelte|next(?:\.?js)?|node|npm|pnpm|typescript|javascript|"
+    r"python|django|fastapi|flask|html|css|tailwind|components?|frontend|backend|website|web\s?app|"
+    r"page|ui|api|endpoint|repo|repository|codebase|code|script|function|class|module|package|"
+    r"files?|folder|project|implement|refactor|scaffold|build|bug|tests?|localstorage|database|schema|"
+    r"dev\s+server|localhost|port\s+\d{2,5}|run\s+dev|npm\s+\w+|yarn|bun|deno)\b",
+    re.I,
+)
+_VC_MODEL_SERVING = re.compile(
+    r"\b(?:models?|llms?|gguf|ollama|vllm|llama\.?cpp|sglang|hugging\s?face|hf|weights|"
+    r"quantiz\w*|cookbook|inference|checkpoints?)\b",
+    re.I,
+)
+_VC_PERSONAL_STORE_PHRASE = re.compile(
+    r"\b(?:my|our)\s+(?:scheduled\s+)?(?:tasks?|todos?|notes?|calendar|events?|meetings?|skills?|memor(?:y|ies)|documents?)\b"
+    r"|\bremind\s+me\b|\bschedul(?:e|ed)\s+(?:a\s+)?(?:task|job)\b|\bevery\s+(?:day|morning|week|hour)\b",
+    re.I,
+)
+
+
 def requested_capabilities(message: str, history: Iterable = (), *, active_document=False, workspace=False, image_attachment=False) -> frozenset[str]:
+    """Voysera Code: with a project open, "task board" / "todo app" / "notes page" describe code
+    to write, not the personal Tasks/Notes stores; route such requests to the workspace tools."""
+    families = _requested_capabilities_base(message, history, active_document=active_document,
+                                            workspace=workspace, image_attachment=image_attachment)
+    text = str(message or "")
+    if not (workspace and families and _VC_CODING_CONTEXT.search(text)):
+        return families
+    if families <= _VC_PERSONAL_FAMILIES and not _VC_PERSONAL_STORE_PHRASE.search(text):
+        return frozenset({"shell_files"})
+    # "start the dev server on port 5173" is a project command, not Cookbook model serving.
+    if "cookbook_admin" in families and families <= _VC_PERSONAL_FAMILIES | {"cookbook_admin"} \
+            and not _VC_MODEL_SERVING.search(text):
+        return frozenset({"shell_files"})
+    return families
+
+
+def vc_reconcile_selected(families, selected):
+    """Drop a personal-store tool narrowing (e.g. create_document for "build a todo app") once
+    requested_capabilities rerouted the request to the workspace tools."""
+    if selected and families == frozenset({"shell_files"}):
+        personal = set().union(*(FAMILY_TOOLS.get(f, ()) for f in _VC_PERSONAL_FAMILIES | {"cookbook_admin"}))
+        if set(selected) <= personal:
+            return None
+    return selected
+
+
+def _requested_capabilities_base(message: str, history: Iterable = (), *, active_document=False, workspace=False, image_attachment=False) -> frozenset[str]:
     """Classify once; inherit a prior capability only for a referential follow-up."""
     message = _routing_email_scope(editor_request_instructions(message))
     raw_text = str(message or "").strip()
@@ -6387,6 +6435,10 @@ def resolve_turn_contract(*, capabilities: Iterable[str], schemas: Iterable[dict
         operation = required_read_operation_for_request(message, history)
     if operation is not None and not isinstance(operation, RequiredReadOperation):
         raise TypeError("required_read_operation must be a RequiredReadOperation")
+    if (operation is not None and families == frozenset({"shell_files"})
+            and vc_reconcile_selected(families, frozenset({canonical_tool(operation.tool)})) is None):
+        # Rerouted coding request ("look up the React docs"): no personal-store read is owed.
+        operation = None
     inventory = {s["function"]["name"]: s for s in schemas if isinstance(s.get("function"), dict) and s["function"].get("name")}
     # Email aliases are one permission identity in both directions, including
     # when only the legacy schema is present in the inventory.

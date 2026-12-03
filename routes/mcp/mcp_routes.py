@@ -1,5 +1,6 @@
 # routes/mcp_routes.py
 """MCP (Model Context Protocol) server management routes."""
+import asyncio
 import json
 import os
 import uuid
@@ -279,15 +280,25 @@ def setup_mcp_routes(mcp_manager: McpManager):
 
         connected = False
         if not needs_oauth:
-            connected = await mcp_manager.connect_server(
-                server_id=server_id,
-                name=name,
-                transport=transport,
-                command=command,
-                args=parsed_args,
-                env=parsed_env,
-                url=url,
-            )
+            try:
+                connected = await mcp_manager.connect_server(
+                    server_id=server_id,
+                    name=name,
+                    transport=transport,
+                    command=command,
+                    args=parsed_args,
+                    env=parsed_env,
+                    url=url,
+                )
+            except asyncio.CancelledError:
+                current = asyncio.current_task()
+                if current is None or current.cancelling():
+                    raise
+                logger.warning("MCP add_server: connect for %s ended in a stray cancellation", name)
+            except BaseException as e:  # OAuth/transport task groups surface as exception groups
+                leaf = e.exceptions[0] if isinstance(e, BaseExceptionGroup) and e.exceptions else e
+                logger.warning("MCP add_server: connect failed for %s: %s", name, leaf)
+                mcp_manager._connections[server_id] = {"status": "error", "error": str(leaf), "name": name}
 
         status = mcp_manager.get_server_status(server_id)
         needs_auth = status.get("status") == "needs_auth"

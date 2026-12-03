@@ -493,7 +493,7 @@ def test_reported_external_mutation_without_artifacts_is_disclosed(store, monkey
     assert decision.status == CompletionStatus.UNVERIFIED
     answer, _ = completion_answer("I sent the email to the user. The remote operation succeeded.", ledger, decision)
     assert "I sent the email" not in answer and "remote operation succeeded" not in answer
-    assert answer.startswith("Unsupported execution claims were omitted") and answer.endswith(DISCLOSURE)
+    assert answer.startswith("Note: a claim that a command ran could not be confirmed") and answer.endswith(DISCLOSURE)
 
 
 def test_unknown_external_outcome_is_disclosed_as_unknown(store, monkeypatch):

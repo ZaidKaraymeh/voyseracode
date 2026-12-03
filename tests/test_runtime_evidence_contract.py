@@ -149,7 +149,7 @@ def test_declared_execution_contract_does_not_publish_invented_test_counts():
     ], CompletionRequirements(required_artifacts=('app.py',)))
     answer, _ = completion_answer('All 938 tests passed, 100% coverage, everything fixed.', ledger, ledger.evaluate())
     assert '938' not in answer and '100%' not in answer and 'everything' not in answer
-    assert 'executable verification passed' in answer
+    assert 'test or check run passed' in answer
 
 
 def test_valid_explanation_survives_receipt_summary():
@@ -161,7 +161,7 @@ def test_valid_explanation_survives_receipt_summary():
     answer, reason = completion_answer(explanation + '\n\nTests passed.', ledger, ledger.evaluate())
     assert explanation in answer
     assert 'Tests passed.' in answer
-    assert answer.endswith('The latest executable verification passed.')
+    assert answer.endswith('The last test or check run passed.')
     assert not reason
 
 

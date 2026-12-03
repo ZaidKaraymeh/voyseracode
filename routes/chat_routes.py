@@ -119,6 +119,37 @@ def _vc_is_followup(message) -> bool:
     return len(text) <= 120 and bool(_VC_FOLLOWUP.match(text))
 
 
+_VC_BUILTIN_MCP_IDS = {"email", "builtin_browser", "memory", "rag"}
+
+
+def _vc_named_mcp_tools(message, schemas) -> frozenset:
+    """Tools of user-installed MCP servers the message names ("use Context7", "LiveKit docs");
+    plain "MCP" with no server named offers every user-installed server."""
+    text = str(message or "")
+    norm = lambda s: re.sub(r"[^a-z0-9]", "", str(s or "").lower())
+    try:
+        from src.tool_utils import get_mcp_manager
+        connections = getattr(get_mcp_manager(), "_connections", {}) or {}
+    except Exception:
+        connections = {}
+    flat = norm(text)
+    named = {sid for sid, info in connections.items()
+             if sid not in _VC_BUILTIN_MCP_IDS and len(norm(info.get("name"))) >= 4
+             and norm(info.get("name")) in flat}
+    generic = bool(re.search(r"\bmcps?\b", text, re.I))
+    if not named and not generic:
+        return frozenset()
+    tools = set()
+    for schema in schemas or ():
+        name = (schema.get("function") or {}).get("name") or ""
+        parts = name.split("__")
+        if len(parts) < 3 or parts[0] != "mcp" or parts[1] in _VC_BUILTIN_MCP_IDS:
+            continue
+        if parts[1] in named or (generic and not named):
+            tools.add(name)
+    return frozenset(tools)
+
+
 def _vc_previous_user_text(history, current) -> str:
     """Latest earlier user request in this chat that is not itself a follow-up."""
     current = str(current or "").strip()
@@ -3679,7 +3710,8 @@ def setup_chat_routes(
                 last_user_message=message,
             )
             _warm_tools = _successful_session_tool_names(sess)
-            _selected_tools = selected_tools_for_request(message)
+            from src.turn_contract import vc_reconcile_selected
+            _selected_tools = vc_reconcile_selected(frozenset(_turn_capabilities), selected_tools_for_request(message))
             if _selected_tools is None and _contextual_browser_turn_followup:
                 # A referential retry targets the browser state established by
                 # typed successful execution. Keep the exact browser tool;
@@ -3760,12 +3792,29 @@ def setup_chat_routes(
             if _corrected_browser_target:
                 _selected_tools = {'private_browser', 'web_fetch', 'web_search'}
                 _required_tools = {'private_browser'}
+            _vc_mcp_tools = _vc_named_mcp_tools(message, _contract_schemas)
+            if _vc_mcp_tools:
+                from dataclasses import replace as _replace
+                from src.agent_runtime.authority import OperationGrant
+                from src.agent_runtime.remote_resources import seal_backends
+                _granted = {g.tool for g in _request_authority.grants}
+                _new = tuple(sorted(t for t in _vc_mcp_tools if t not in _granted))
+                _request_authority = _replace(
+                    _request_authority,
+                    grants=_request_authority.grants + tuple(OperationGrant(t) for t in _new),
+                    backend_resources=tuple(dict.fromkeys((
+                        *_request_authority.backend_resources,
+                        *seal_backends(_new, context=client_runtime_context, owner=_request_authority.owner),
+                    ))),
+                )
+                if _selected_tools is not None:
+                    _selected_tools = frozenset(_selected_tools) | _vc_mcp_tools
             _turn_contract = resolve_turn_contract(
                 capabilities=_turn_capabilities, schemas=_contract_schemas,
                 policy=_contract_policy, required_tools=_required_tools,
                 required_capabilities=_active_turn_capabilities,
                 selected_tools=_selected_tools,
-                always_available_tools=(FAMILY_TOOLS["documents"] if active_doc else ()),
+                always_available_tools=(tuple(FAMILY_TOOLS["documents"]) if active_doc else ()) + tuple(sorted(_vc_mcp_tools)),
                 warm_tools=_warm_tools,
                 message=message, history=getattr(sess, "history", []) or [],
             )

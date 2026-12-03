@@ -236,6 +236,7 @@ async function init() {
   } catch { /* not admin */ }
   render();
   setInterval(tick, 1500);
+  window.addEventListener('odysseus:workspace-changed', () => tick());
   // Chat titles arrive after the list renders; refresh when it changes.
   const listEl = document.getElementById('session-list');
   if (listEl) new MutationObserver(() => render()).observe(listEl, { childList: true, subtree: true, characterData: true });

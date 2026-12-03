@@ -744,6 +744,10 @@ class EvidenceLedger:
             tool = str(entry.get("tool") or "external operation")
             execution = entry["assessment"].execution
             if execution is ExecutionOutcome.REPORTED_SUCCESS:
+                # A read-only MCP lookup (docs search, list, get) changes nothing to verify.
+                from src.mcp_manager import mcp_full_tool_is_readonly
+                if mcp_full_tool_is_readonly(tool):
+                    continue
                 facts.append(f"External operation {tool} reported success; any external change it made was "
                              "not independently verified.")
             elif execution is ExecutionOutcome.FAILED:

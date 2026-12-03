@@ -7889,7 +7889,18 @@ def _domain_rules_for_tools(tool_names: set) -> list[str]:
             rules.append(_DOMAIN_RULES[domain])
     if names & {"create_session", "list_sessions", "manage_session", "manage_documents", "manage_notes", "manage_calendar", "manage_tasks", "manage_skills", "manage_research"}:
         rules.append(_LINK_RULES)
+    if names & {"write_file", "edit_file", "apply_patch"}:
+        rules.append(_VC_CODING_CLOSE_RULE)
     return rules
+
+
+# VoyseraCode: cheap models otherwise end a coding turn on raw tool output (a `wc -l` dump).
+_VC_CODING_CLOSE_RULE = (
+    "When you finish coding work in the workspace, end with a short plain-language summary "
+    "(3-6 lines): what you built or changed, the key files, how to run or preview it (exact "
+    "command, e.g. `npm run dev`, and the local URL), and anything left to do. Do not end on raw "
+    "command output."
+)
 
 # Each tool section is keyed by tool name(s) it covers.
 # Sections with multiple tools use a tuple key.

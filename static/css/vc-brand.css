@@ -418,6 +418,11 @@ html[dir="rtl"] .vc-project-chat {
   opacity: 0.7;
 }
 
+/* Assistant text that only repeats the approval card's question (static/js/vc-pane.js). */
+.msg-ai.vc-approval-echo:not(:has(.agent-thread-node, .ask-user-card)) {
+  display: none;
+}
+
 /* Right pane: project files and built-in browser (static/js/vc-pane.js). */
 .vc-pane-toggle {
   position: fixed;
@@ -469,6 +474,21 @@ body.vc-pane-resizing .vc-frame {
 }
 body.vc-pane-open .vc-pane {
   display: flex;
+  animation: vc-pane-in 0.18s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+@keyframes vc-pane-in {
+  from { transform: translateX(16px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+html[dir="rtl"] body.vc-pane-open .vc-pane {
+  animation-name: vc-pane-in-rtl;
+}
+@keyframes vc-pane-in-rtl {
+  from { transform: translateX(-16px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.vc-pane-open .vc-pane { animation: none; }
 }
 .vc-pane-resize {
   position: absolute;
@@ -671,9 +691,16 @@ html[dir="rtl"] .vc-node-caret svg {
 }
 .vc-ports {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   padding: 0 8px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.vc-port {
+  padding: 2px 9px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .vc-frame {
   flex: 1;

@@ -57,7 +57,12 @@ async def supervise(payload: dict) -> None:
         supervisor.validate()
         receipt = containment._load_records().get(grant.id)
         validate_job_receipt(typed_job, receipt)
-        if (supervisor.identity.pid != os.getpid()
+        # A Windows venv python.exe is a launcher that runs the real interpreter as its child,
+        # so the recorded supervisor PID is our parent there.
+        own_pid = supervisor.identity.pid == os.getpid() or (
+            sys.platform == "win32" and sys.prefix != sys.base_prefix
+            and supervisor.identity.pid == os.getppid())
+        if (not own_pid
                 or (typed_job.owner, typed_job.request_id, typed_job.thread_id) !=
                 (typed_launch.owner, typed_launch.request_id, typed_launch.thread_id)
                 or (published["authority"]["owner"], published["authority"]["request_id"], published["authority"]["session_id"]) !=

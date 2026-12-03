@@ -182,18 +182,18 @@ def _completion_answer(text: str, ledger: EvidenceLedger, decision: CompletionDe
             notice += ' Recorded artifact mutation: ' + ', '.join(recorded) + '.'
         return notice + ('\n\n' + prose if prose.strip() else ''), reason
     if removed and not execution_required and decision.status != CompletionStatus.VERIFIED:
-        notice = 'Unsupported execution claims were omitted: ' + removed.rstrip('.') + '.'
+        notice = 'Note: a claim that a command ran could not be confirmed from the tool results, so it was left out.'
         return (prose.rstrip() + '\n\n' + notice) if prose.strip() else notice, removed
     if decision.can_complete and (ledger.requirements.required_artifacts or ledger.requirements.verifier_required or removed):
         facts = []
         if ledger.requirements.required_artifacts:
-            facts.append('Output available: ' + ', '.join(ledger.requirements.required_artifacts) + '.')
+            facts.append('Files written: ' + ', '.join(ledger.requirements.required_artifacts) + '.')
         if decision.status == CompletionStatus.VERIFIED or ledger._supports_verifier_claim():
-            facts.append('The latest executable verification passed.')
+            facts.append('The last test or check run passed.')
         elif any(e.kind == EvidenceKind.ARTIFACT_VALIDATION and e.authoritative and e.success for e in ledger.events):
-            facts.append('Artifact readback verified. No passing executable test result was recorded.')
+            facts.append('The files were read back and match. No test run was recorded.')
         else:
-            facts.append('No passing executable test result was recorded.')
+            facts.append('No test run was recorded.')
         summary = ' '.join(facts)
         return (prose.rstrip() + '\n\n' + summary) if prose.strip() else summary, removed
     return prose, removed

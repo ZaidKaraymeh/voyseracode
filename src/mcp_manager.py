@@ -22,6 +22,17 @@ logger = logging.getLogger(__name__)
 BROWSER_MCP_SERVER_ID = "builtin_browser"
 
 
+def _friendly_http_mcp_error(error) -> str:
+    """Plain-language status for a remote MCP connect failure."""
+    text = str(error)
+    if "Registration failed: 403" in text or "Registration failed: 401" in text:
+        return ("This server only lets approved apps sign in, and it refused Voysera Code. "
+                "Use the provider's local or desktop MCP server, or an access-token based server, instead.")
+    if "Registration failed" in text:
+        return "Sign-in setup with this server failed: " + text
+    return text
+
+
 def browser_mcp_call_timeout() -> float:
     """Upper bound for one Playwright MCP tool call, in seconds."""
 
@@ -114,8 +125,35 @@ def _format_mcp_params(input_schema: Any) -> str:
 # stem like "summar" intentionally covers "summarise"/"summarize"/"summary".
 _MCP_READONLY_VERBS = (
     "list", "get", "read", "search", "fetch", "query", "find", "describe",
-    "show", "view", "lookup", "count", "status", "info", "inspect", "summar",
+    "show", "view", "lookup", "count", "status", "info", "inspect", "summar", "resolve",
 )
+
+
+def mcp_full_tool_is_readonly(full_name: str) -> bool:
+    """mcp_tool_is_readonly for a connected server tool given as mcp__<server>__<tool>."""
+    parts = str(full_name or "").split("__", 2)
+    if len(parts) != 3 or parts[0] != "mcp":
+        return False
+    try:
+        from src.tool_utils import get_mcp_manager
+        tools = (getattr(get_mcp_manager(), "_tools", {}) or {}).get(parts[1]) or []
+    except Exception:
+        return False
+    tool = next((t for t in tools if t.get("name") == parts[2]), None)
+    if not tool:
+        return False
+    if mcp_tool_is_readonly(tool):
+        return True
+    ann = tool.get("annotations")
+    get = ann.get if isinstance(ann, dict) else (lambda k: getattr(ann, k, None))
+    if ann is not None and (get("readOnlyHint") is False or get("destructiveHint") is True):
+        return False
+    # Disclosure-only fallback (plan mode keeps the strict prefix rule): a read word anywhere
+    # in the name ("docs_search") and no write word.
+    words = set(re.split(r"[^a-z]+", parts[2].lower()))
+    writes = {"create", "update", "delete", "remove", "send", "write", "set", "add", "post",
+              "submit", "upload", "edit", "patch", "put", "run", "execute", "move", "rename"}
+    return bool(words & {v.rstrip("_") for v in _MCP_READONLY_VERBS}) and not words & writes
 
 
 def mcp_tool_is_readonly(tool: Dict) -> bool:
@@ -360,8 +398,18 @@ class McpManager:
             try:
                 return task.result()
             except BaseException as e:
-                if isinstance(e, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
+                if isinstance(e, (KeyboardInterrupt, SystemExit)):
                     raise
+                if isinstance(e, asyncio.CancelledError):
+                    # The MCP client's own cancel scope cancels the connect task when the
+                    # OAuth flow fails (e.g. 403 on client registration). That is a failed
+                    # connect, not a cancellation of the caller, unless the caller is itself
+                    # being cancelled.
+                    current = asyncio.current_task()
+                    if current is not None and current.cancelling():
+                        raise
+                    e = RuntimeError(str(self._connections.get(server_id, {}).get("error")
+                                         or "the connection was closed during sign-in setup"))
                 msg = str(e.exceptions[0]) if isinstance(e, BaseExceptionGroup) and e.exceptions else str(e)
                 self._connections[server_id] = {"status": "error", "error": msg, "name": name}
                 return False
@@ -438,11 +486,23 @@ class McpManager:
             self._connections[server_id] = {"status": "error", "error": "mcp package not installed", "name": name}
             return False
         except BaseException as e:
-            if isinstance(e, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
+            if isinstance(e, (KeyboardInterrupt, SystemExit)):
                 raise
+            if isinstance(e, asyncio.CancelledError):
+                # The MCP client cancels its own scope when sign-in setup fails (a 403 on
+                # client registration surfaces only as this cancellation). Record a usable
+                # status; a deliberate disconnect_server() drops this entry afterwards anyway.
+                logger.error(f"HTTP MCP server {name} ({server_id}) closed during connect/sign-in setup")
+                self._connections[server_id] = {
+                    "status": "error", "name": name,
+                    "error": ("The server closed the connection during sign-in setup. It may only "
+                              "allow approved apps; try its local or desktop MCP server, or an "
+                              "access-token based server, instead."),
+                }
+                return False
             leaf = e.exceptions[0] if isinstance(e, BaseExceptionGroup) and e.exceptions else e
             logger.error(f"Failed to connect HTTP MCP server {name} ({server_id}): {leaf}")
-            self._connections[server_id] = {"status": "error", "error": str(leaf), "name": name}
+            self._connections[server_id] = {"status": "error", "error": _friendly_http_mcp_error(leaf), "name": name}
             return False
 
     async def disconnect_server(self, server_id: str):

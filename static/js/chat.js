@@ -2845,12 +2845,24 @@ import { invalidateSettings } from './appConfig.js';
         catch { return ''; }
       })();
       _sendPerf.mark('chat_stream_post_begin');
-      const res = await fetch(`${API_BASE}/api/chat_stream`, {
+      const _postStream = () => fetch(`${API_BASE}/api/chat_stream`, {
         method: 'POST',
         body: fd,
         headers: { 'X-Tz-Offset': String(_tzOffsetMin), 'X-Tz-Name': _tzName },
         signal: abortCtrl.signal
       });
+      const _postStartedAt = Date.now();
+      let res;
+      try {
+        res = await _postStream();
+      } catch (postErr) {
+        // VoyseraCode: after the local backend restarts (app update, crash recovery) the
+        // first POST can die instantly on a stale keep-alive socket before reaching the
+        // server. Retry that fast network failure once instead of "Connection lost".
+        if (abortCtrl.signal.aborted || !(postErr instanceof TypeError) || Date.now() - _postStartedAt > 1500) throw postErr;
+        await new Promise((r) => setTimeout(r, 300));
+        res = await _postStream();
+      }
       _sendPerf.mark('chat_stream_headers');
       _sendPerf.report('headers_received');
       
